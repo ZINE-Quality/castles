@@ -28,7 +28,6 @@
     display: flex; align-items: center; gap: 16px;
     padding: 8px 16px;
     background: var(--panel);
-    border-bottom: 1px solid #1a4a1a;
     z-index: 900;
     font-size: 13px;
     backdrop-filter: blur(4px);
@@ -37,7 +36,12 @@
   #hud .sep { color: #1a4a1a; font-size: 18px; }
   #hpBar { width: 120px; height: 12px; background: #111; border: 1px solid #333; border-radius: 2px; overflow: hidden; }
   #hpFill { height: 100%; background: linear-gradient(90deg,#ff4444,#ff8800); transition: width 0.2s; border-radius: 2px; }
+  /* Electricity meter — the thin line under the HUD (replaces its old 1px green border) */
+  #elecBar { position: absolute; left: 0; right: 0; top: 100%; height: 3px; background: #2a2400; pointer-events: none; }
+  #elecBar.empty { background: #ff2222; box-shadow: 0 0 6px #ff2222; }
+  #elecFill { height: 100%; width: 100%; background: #ffd400; box-shadow: 0 0 6px #ffd400; transition: width 0.15s; }
   #bossTimerVal { color: var(--gold); font-family: 'Press Start 2P', monospace; font-size: 11px; }
+  #playTimeVal { color: #88ff88; font-family: 'Press Start 2P', monospace; font-size: 11px; }
   #scoreVal { color: var(--gold); }
   #bestVal { color: #aaffaa; }
   #levelVal { color: #88ffff; }
@@ -53,6 +57,7 @@
     backdrop-filter: blur(4px);
   }
   #controls span { color: var(--green); }
+  #controls #gpsVal { margin-left: auto; color: #ffd700; font-family: 'Share Tech Mono', monospace; white-space: nowrap; }
   #titleScreen {
     position: fixed; inset: 0;
     background: #000;
@@ -218,6 +223,11 @@
   body.ios-tablet #touchActions { gap: 16px; right: 24px; }
   body.ios-tablet #touchActions button { width: 110px; height: 80px; font-size: 13px; }
   body.ios-tablet #touchActions .btn-icon { font-size: 28px; }
+  /* Keyboard-focus ring for the YES/NO/OK dialog buttons — arrow keys move it, Enter/Space activates */
+  #axerDialog button:focus, #axerKeyDialog button:focus,
+  #kingDialog button:focus, #kingKeyDialog button:focus, #miniGameRetryDialog button:focus {
+    outline: 3px solid #ffd700; outline-offset: 2px;
+  }
 </style>
 </head>
 <body>
@@ -230,6 +240,12 @@
 <audio id="purpleSound" src="wav/purple.wav" preload="auto"></audio>
 <audio id="shootSound" src="wav/shoot.wav" preload="auto"></audio>
 <audio id="fireAtNightSound" src="wav/fireatnight.wav" preload="auto"></audio>
+<audio id="snowManSound" src="wav/snow_man.wav" preload="auto"></audio>
+<audio id="keySound" src="wav/key.wav" preload="auto"></audio>
+<audio id="miniGameMusic" src="wav/minigame.wav" preload="auto" loop></audio>
+<audio id="jumpSound" src="wav/jump.wav" preload="auto"></audio>
+<audio id="talkSound" src="wav/talk.wav" preload="auto" loop></audio>
+<audio id="demonDeathSound" src="wav/demon_death.wav" preload="auto"></audio>
 <div id="titleScreen">
   <img src="png/bossfavicon.png" style="width:80px; height:80px; image-rendering:pixelated; filter: drop-shadow(0 0 12px #88ff88) drop-shadow(0 0 24px #44aa44); animation: flicker 4s infinite;" alt="Boss">
   <pre id="ascii">
@@ -310,6 +326,22 @@
     SELECT YOUR CHARACTER
   </div>
   <div id="skinOptions" style="display:flex; gap:40px; flex-wrap:wrap; justify-content:center;"></div>
+</div>
+
+<!-- PEACEFUL MODE WORLD SELECT SCREEN -->
+<div id="worldScreen" style="
+  display:none; position:fixed; inset:0;
+  background:#000;
+  z-index:1500;
+  flex-direction:column;
+  justify-content:center; align-items:center;
+  gap:32px;
+  font-family:'Share Tech Mono',monospace;
+">
+  <div style="font-family:'Press Start 2P',monospace; font-size:16px; color:#ffd700; text-shadow:0 0 12px #ffd700;">
+    SELECT YOUR WORLD
+  </div>
+  <div id="worldOptions" style="display:flex; gap:40px; flex-wrap:wrap; justify-content:center;"></div>
 </div>
 <div id="gameOverScreen" class="overlay">
   <h1>☠ GAME OVER</h1>
@@ -510,22 +542,166 @@
   ">
     <img src="png/axer.png" style="width:110px;height:110px;image-rendering:pixelated;flex-shrink:0;" alt="Axer">
     <div style="flex:1;">
-      <div style="color:#88ff88; font-size:15px; line-height:1.7; margin-bottom:20px;">
-        "Hi there little robot! I'd appreciate ya not wrecking my fence! Beat this game and I will give you a key to another challenge."
-      </div>
+      <div id="axerDialogText" style="color:#88ff88; font-size:15px; line-height:1.7; margin-bottom:20px; min-height:5.1em;"></div>
       <div style="display:flex; gap:16px;">
-        <button onclick="closeAxerDialog(true);" style="
+        <button id="axerYesBtn" onclick="closeAxerDialog(true);" style="
           padding:10px 28px; font-family:'Press Start 2P',monospace; font-size:12px;
           background:#000; color:#88ff88; border:2px solid #1a4a1a; cursor:pointer;
           letter-spacing:1px; transition: all 0.15s;
         " onmouseover="this.style.color='#ccffcc';this.style.borderColor='#44ff88';"
            onmouseout="this.style.color='#88ff88';this.style.borderColor='#1a4a1a';">YES</button>
-        <button onclick="closeAxerDialog(false);" style="
+        <button id="axerNoBtn" onclick="closeAxerDialog(false);" style="
           padding:10px 28px; font-family:'Press Start 2P',monospace; font-size:12px;
           background:#000; color:#ff6666; border:2px solid #4a1a1a; cursor:pointer;
           letter-spacing:1px; transition: all 0.15s;
         " onmouseover="this.style.color='#ffaaaa';this.style.borderColor='#ff4444';"
            onmouseout="this.style.color='#ff6666';this.style.borderColor='#4a1a1a';">NO</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- AXER KEY REWARD DIALOG -->
+<div id="axerKeyDialog" style="
+  display:none; position:fixed; inset:0;
+  background:rgba(0,0,0,0.85);
+  z-index:4200;
+  justify-content:center; align-items:center;
+  flex-direction:column;
+">
+  <div style="
+    max-width:640px; width:90%;
+    background:#000;
+    border:2px solid #44aa44;
+    padding:32px;
+    display:flex; flex-direction:row; align-items:center; gap:24px;
+    box-shadow:0 0 30px #226622;
+    font-family:'Share Tech Mono',monospace;
+  ">
+    <img src="png/axer.png" style="width:110px;height:110px;image-rendering:pixelated;flex-shrink:0;" alt="Axer">
+    <div style="flex:1;">
+      <div id="axerKeyDialogText" style="color:#88ff88; font-size:15px; line-height:1.7; margin-bottom:20px; min-height:5.1em;"></div>
+      <div style="display:flex; gap:16px;">
+        <button id="axerKeyOkBtn" onclick="closeAxerKeyDialog();" style="
+          padding:10px 28px; font-family:'Press Start 2P',monospace; font-size:12px;
+          background:#000; color:#88ff88; border:2px solid #1a4a1a; cursor:pointer;
+          letter-spacing:1px; transition: all 0.15s;
+        " onmouseover="this.style.color='#ccffcc';this.style.borderColor='#44ff88';"
+           onmouseout="this.style.color='#88ff88';this.style.borderColor='#1a4a1a';">OK</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- KING DIALOG -->
+<div id="kingDialog" style="
+  display:none; position:fixed; inset:0;
+  background:rgba(0,0,0,0.85);
+  z-index:4200;
+  justify-content:center; align-items:center;
+  flex-direction:column;
+">
+  <div style="
+    max-width:640px; width:90%;
+    background:#000;
+    border:2px solid #aa8800;
+    padding:32px;
+    display:flex; flex-direction:row; align-items:center; gap:24px;
+    box-shadow:0 0 30px #664400;
+    font-family:'Share Tech Mono',monospace;
+  ">
+    <img src="png/king.png" style="width:110px;height:110px;image-rendering:pixelated;flex-shrink:0;" alt="King">
+    <div style="flex:1;">
+      <div id="kingDialogText" style="color:#ffd700; font-size:15px; line-height:1.7; margin-bottom:20px; min-height:5.1em;"></div>
+      <div style="display:flex; gap:16px;">
+        <button id="kingYesBtn" onclick="closeKingDialog(true);" style="
+          padding:10px 28px; font-family:'Press Start 2P',monospace; font-size:12px;
+          background:#000; color:#ffd700; border:2px solid #4a3a1a; cursor:pointer;
+          letter-spacing:1px; transition: all 0.15s;
+        " onmouseover="this.style.color='#ffe866';this.style.borderColor='#ffd700';"
+           onmouseout="this.style.color='#ffd700';this.style.borderColor='#4a3a1a';">YES</button>
+        <button id="kingNoBtn" onclick="closeKingDialog(false);" style="
+          padding:10px 28px; font-family:'Press Start 2P',monospace; font-size:12px;
+          background:#000; color:#ff6666; border:2px solid #4a1a1a; cursor:pointer;
+          letter-spacing:1px; transition: all 0.15s;
+        " onmouseover="this.style.color='#ffaaaa';this.style.borderColor='#ff4444';"
+           onmouseout="this.style.color='#ff6666';this.style.borderColor='#4a1a1a';">NO</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- KING'S KEY REWARD DIALOG -->
+<div id="kingKeyDialog" style="
+  display:none; position:fixed; inset:0;
+  background:rgba(0,0,0,0.85);
+  z-index:4200;
+  justify-content:center; align-items:center;
+  flex-direction:column;
+">
+  <div style="
+    max-width:640px; width:90%;
+    background:#000;
+    border:2px solid #aa8800;
+    padding:32px;
+    display:flex; flex-direction:row; align-items:center; gap:24px;
+    box-shadow:0 0 30px #664400;
+    font-family:'Share Tech Mono',monospace;
+  ">
+    <img src="png/king.png" style="width:110px;height:110px;image-rendering:pixelated;flex-shrink:0;" alt="King">
+    <div style="flex:1;">
+      <div id="kingKeyDialogText" style="color:#ffd700; font-size:15px; line-height:1.7; margin-bottom:20px; min-height:5.1em;"></div>
+      <div style="display:flex; gap:16px;">
+        <button id="kingKeyOkBtn" onclick="closeKingKeyDialog();" style="
+          padding:10px 28px; font-family:'Press Start 2P',monospace; font-size:12px;
+          background:#000; color:#ffd700; border:2px solid #4a3a1a; cursor:pointer;
+          letter-spacing:1px; transition: all 0.15s;
+        " onmouseover="this.style.color='#ffe866';this.style.borderColor='#ffd700';"
+           onmouseout="this.style.color='#ffd700';this.style.borderColor='#4a3a1a';">OK</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- MINER DIALOG -->
+<div id="minerDialog" style="
+  display:none; position:fixed; inset:0;
+  background:rgba(0,0,0,0.85);
+  z-index:4200;
+  justify-content:center; align-items:center;
+  flex-direction:column;
+">
+  <div style="
+    max-width:640px; width:90%;
+    background:#000;
+    border:2px solid #0077aa;
+    padding:32px;
+    display:flex; flex-direction:row; align-items:center; gap:24px;
+    box-shadow:0 0 30px #004466;
+    font-family:'Share Tech Mono',monospace;
+  ">
+    <img src="png/miner.png" style="width:110px;height:110px;image-rendering:pixelated;flex-shrink:0;" alt="Miner">
+    <div style="flex:1;">
+      <div id="minerDialogText" style="color:#66d9ff; font-size:15px; line-height:1.7; margin-bottom:20px; min-height:5.1em;"></div>
+      <div style="display:flex; gap:16px;">
+        <button id="minerYesBtn" onclick="closeMinerDialog(true);" style="
+          padding:10px 28px; font-family:'Press Start 2P',monospace; font-size:12px;
+          background:#000; color:#88ff88; border:2px solid #1a4a1a; cursor:pointer;
+          letter-spacing:1px; transition: all 0.15s;
+        " onmouseover="this.style.color='#ccffcc';this.style.borderColor='#44ff88';"
+           onmouseout="this.style.color='#88ff88';this.style.borderColor='#1a4a1a';">YES</button>
+        <button id="minerNoBtn" onclick="closeMinerDialog(false);" style="
+          padding:10px 28px; font-family:'Press Start 2P',monospace; font-size:12px;
+          background:#000; color:#ff6666; border:2px solid #4a1a1a; cursor:pointer;
+          letter-spacing:1px; transition: all 0.15s;
+        " onmouseover="this.style.color='#ffaaaa';this.style.borderColor='#ff4444';"
+           onmouseout="this.style.color='#ff6666';this.style.borderColor='#4a1a1a';">NO</button>
+        <button id="minerOkBtn" onclick="closeMinerDialog(false);" style="
+          padding:10px 28px; font-family:'Press Start 2P',monospace; font-size:12px;
+          background:#000; color:#66d9ff; border:2px solid #1a3a4a; cursor:pointer;
+          letter-spacing:1px; transition: all 0.15s;
+        " onmouseover="this.style.color='#aaeeff';this.style.borderColor='#66d9ff';"
+           onmouseout="this.style.color='#66d9ff';this.style.borderColor='#1a3a4a';">OK</button>
       </div>
     </div>
   </div>
@@ -540,16 +716,54 @@
   flex-direction:column;
 ">
   <div style="position:relative; display:inline-block;">
-    <button onclick="closeMiniGame(false);" style="
+    <button onclick="quitMiniGame();" style="
       position:absolute; top:-36px; right:0;
       background:#000; color:#88ff88; border:1px solid #1a4a1a;
       font-family:'Press Start 2P',monospace; font-size:12px;
       cursor:pointer; padding:4px 10px; z-index:10;
     ">✕</button>
-    <div style="font-family:'Press Start 2P',monospace; font-size:11px; color:#ffd700; text-align:center; margin-bottom:8px;">
+    <div id="miniGameInstructions" style="font-family:'Press Start 2P',monospace; font-size:11px; color:#ffd700; text-align:center; margin-bottom:8px;">
       🎮 MINI GAME — Reach the cyan block! Avoid the bad guy!
     </div>
     <canvas id="miniCanvas" width="500" height="600" style="display:block; border:2px solid #1a4a1a; image-rendering:pixelated;"></canvas>
+  </div>
+</div>
+
+<!-- MINI GAME RETRY PROMPT (shown on death, for both the default and castle mini-games) -->
+<div id="miniGameRetryDialog" style="
+  display:none; position:fixed; inset:0;
+  background:rgba(0,0,0,0.85);
+  z-index:5100;
+  justify-content:center; align-items:center;
+  flex-direction:column;
+">
+  <div style="
+    max-width:420px; width:90%;
+    background:#000;
+    border:2px solid #ff3333;
+    padding:32px;
+    text-align:center;
+    box-shadow:0 0 30px #661111;
+    font-family:'Share Tech Mono',monospace;
+  ">
+    <div style="font-family:'Press Start 2P',monospace; font-size:16px; color:#ff4444; text-shadow:0 0 10px #ff2222; margin-bottom:16px;">
+      ☠ YOU DIED ☠
+    </div>
+    <div style="color:#ff8888; font-size:14px; margin-bottom:24px;">Try again?</div>
+    <div style="display:flex; gap:16px; justify-content:center;">
+      <button id="retryYesBtn" onclick="retryMiniGame();" style="
+        padding:10px 28px; font-family:'Press Start 2P',monospace; font-size:12px;
+        background:#000; color:#88ff88; border:2px solid #1a4a1a; cursor:pointer;
+        letter-spacing:1px; transition: all 0.15s;
+      " onmouseover="this.style.color='#ccffcc';this.style.borderColor='#44ff88';"
+         onmouseout="this.style.color='#88ff88';this.style.borderColor='#1a4a1a';">YES</button>
+      <button id="retryNoBtn" onclick="declineMiniGameRetry();" style="
+        padding:10px 28px; font-family:'Press Start 2P',monospace; font-size:12px;
+        background:#000; color:#ff6666; border:2px solid #4a1a1a; cursor:pointer;
+        letter-spacing:1px; transition: all 0.15s;
+      " onmouseover="this.style.color='#ffaaaa';this.style.borderColor='#ff4444';"
+         onmouseout="this.style.color='#ff6666';this.style.borderColor='#4a1a1a';">NO</button>
+    </div>
   </div>
 </div>
 
@@ -564,6 +778,7 @@
 ">🌈 RAINBOW POWER! 🌈</div>
 <div id="levelUpToast"></div>
 <div id="hud">
+  <div id="elecBar"><div id="elecFill"></div></div>
   <div class="section">
     <span class="hud-label">HP</span>
     <div id="hpBar"><div id="hpFill" style="width:100%"></div></div>
@@ -591,9 +806,17 @@
     <span id="fireChargeVal" style="font-size:11px;color:#ff6600;">20/20</span>
   </div>
   <span class="sep">|</span>
+  <div class="section" id="powerSection" style="gap:4px;">
+    <span class="hud-label">POWER</span>
+    <img id="powerIconLightning" src="png/lightning_power.png" onclick="selectPower('lightning')" title="Lightning" style="width:20px;height:20px;image-rendering:pixelated;cursor:pointer;border:2px solid #88ff88;border-radius:3px;padding:1px;box-shadow:0 0 8px #44aa44;">
+    <img id="powerIconIce" src="png/ice_power.png" onclick="selectPower('ice')" title="Ice" style="width:20px;height:20px;image-rendering:pixelated;cursor:pointer;border:2px solid #1a4a1a;border-radius:3px;padding:1px;">
+    <img id="powerIconLaser" src="png/demon_Laser_power.png" onclick="selectPower('laser')" title="Demon Laser" style="width:20px;height:20px;image-rendering:pixelated;cursor:pointer;border:2px solid #1a4a1a;border-radius:3px;padding:1px;">
+  </div>
+  <span class="sep">|</span>
   <div class="section" id="keySection" style="display:none;">
     <span style="font-size:16px;line-height:1;">🔑</span>
     <span class="hud-label">KEY</span>
+    <span id="keyCountVal" style="font-size:11px;color:#ffd700;">1</span>
   </div>
   <span class="sep" id="keySep" style="display:none;">|</span>
   <div class="section" id="rageSection" style="display:none;">
@@ -621,6 +844,11 @@
   </div>
   <span class="sep">|</span>
   <div class="section">
+    <span class="hud-label">TIME</span>
+    <span id="playTimeVal">0:00</span>
+  </div>
+  <span class="sep">|</span>
+  <div class="section">
     <span class="hud-label">BOSS</span>
     <span id="bossTimerVal">3:00</span>
   </div>
@@ -645,6 +873,7 @@
   <span>B=🪨</span><span>Y=🌳</span><span>R=🌵</span><span>U=🍄</span>
   <span>T=⬛Iron</span><span>G=🚪Door</span><span>F=🔥</span><span>H=Lava</span>
   <span>Space=⚡/😡Rage/⚡Purple</span><span>Arrows/WASD=Move</span><span>M=Mute</span>
+  <span id="gpsVal" title="Your tile position on the map">📍 GPS X 0, Y 0</span>
 </div>
 <div id="touchControls">
   <div id="touchDpad">
@@ -676,6 +905,8 @@ const hudScoreVal    = document.getElementById("scoreVal");
 const hudLevelVal    = document.getElementById("levelVal");
 const hudBestVal     = document.getElementById("bestVal");
 const hudBossTimerVal= document.getElementById("bossTimerVal");
+const hudPlayTimeVal = document.getElementById("playTimeVal");
+const hudGpsVal      = document.getElementById("gpsVal");
 const hudDayPhaseLbl = document.getElementById("dayPhaseLbl");
 const hudRageSection = document.getElementById("rageSection");
 const hudRageFill    = document.getElementById("rageFill");
@@ -698,12 +929,13 @@ let _dayBarCtx = null;
 let _dayBarGrad = null;
 // HUD change-detection caches
 let _hudHp = -1, _hudScore = -1, _hudLevel = -1, _hudBest = -1;
-let _hudBossTimerText = "", _hudDayLabel = "", _hudDayColor = "";
+let _hudBossTimerText = "", _hudDayLabel = "", _hudDayColor = "", _hudPlayTimeText = "", _hudGpsText = "";
 let _rageFilterSet = false, _purpleFilterSet = false;
 
 let gameStarted = false;
 let peacefulMode = false;
 let tabletMode = false;
+let worldType = 'standard'; // 'standard' | 'grassland' | 'snow' — chosen in Peaceful Mode only
 let paused = false;
 let frameCount = 0;
 let score = 0;
@@ -721,6 +953,27 @@ let projectiles = [];
 let bosses = [];
 let particles = [];
 let bossTimer = BOSS_INTERVAL;
+
+// ─── TOTAL PLAY TIME ─────────────────────────────────────────
+// Counts frames of actual play (60 = 1 second, the same clock the boss timer uses). It
+// only ticks while loop() runs, so pauses, dialogs and mini-games don't count.
+let playTimeFrames = 0;
+function getPlayTimeSeconds() { return Math.floor(playTimeFrames / 60); }
+function formatPlayTime(totalSec) {
+  const h = Math.floor(totalSec / 3600), m = Math.floor((totalSec % 3600) / 60), sec = totalSec % 60;
+  const ss = sec.toString().padStart(2, "0");
+  return h > 0 ? `${h}:${m.toString().padStart(2, "0")}:${ss}` : `${m}:${ss}`;
+}
+// Time-triggered events — call atPlayTime(seconds, fn) to run fn once when total play
+// time reaches that many seconds. Example: atPlayTime(10 * 60, () => showToast("10 minutes!"));
+const playTimeEvents = []; // { atFrame, fn, done }
+function atPlayTime(seconds, fn) { playTimeEvents.push({ atFrame: Math.round(seconds * 60), fn, done: false }); }
+function updatePlayTime() {
+  playTimeFrames++;
+  for (const ev of playTimeEvents) {
+    if (!ev.done && playTimeFrames >= ev.atFrame) { ev.done = true; ev.fn(); }
+  }
+}
 let shakeTimer = 0;
 let actionCooldown = {};
 let cameraTarget = { x: 0, y: 0 };
@@ -754,6 +1007,8 @@ const treeImgs = [1, 2].map(i => { const img = new Image(); img.src = `png/tree_
 const barrenImgs = [1, 2].map(i => { const img = new Image(); img.src = `png/barren_0${i}.png`; return img; });
 const cactusImgs = [1, 2].map(i => { const img = new Image(); img.src = `png/cactus_0${i}.png`; return img; });
 const rockImgs = [1,2,3].map(i => { const img = new Image(); img.src = `png/rock_0${i}.png`; return img; });
+const snowTreeImg = new Image(); snowTreeImg.src = 'png/tree_03.png';
+const snowManImg = new Image(); snowManImg.src = 'png/snow_man.png';
 const fireGifPool = Array.from({length: 40}, () => {
   const el = document.createElement('img');
   el.src = 'gif/fire.gif';
@@ -762,54 +1017,71 @@ const fireGifPool = Array.from({length: 40}, () => {
   return el;
 });
 
-// ─── GRASSLANDS BIOME ──────────────────────────────────────────
-const grassImg = new Image(); grassImg.src = 'png/grass.png';
-const grassStompImg = new Image(); grassStompImg.src = 'png/grass_stomp.png';
-const grassEdgeImg = new Image(); grassEdgeImg.src = 'png/grass_edge.png';
-let stompedGrassTiles = new Map(); // tile key -> frameCount it was last stomped at
-const GRASS_REGROW_DURATION = 64 * 60; // 64 seconds for grass_stomp.png to fully regrow into grass.png
+// ─── GRASS-GROUND BIOMES (grasslands + mushroom + snow) ─────────
+// Every biome listed here gets a ground texture that's stomped flat as the player walks
+// over it, regrows pixel-by-pixel over its own regrowDuration, and (if it has an edge
+// texture) gets a ragged edge at its biome border. This is purely a ground-layer visual —
+// it never touches mushroom generation, density counting, or alien spawner logic, which all
+// still read/write `map` tile values exactly as before.
+const GRASS_REGROW_DURATION = 64 * 60; // default: 64 seconds for the stomped texture to regrow
+const GRASS_REGROW_STEPS = 64;
+const GRASS_GROUND_BIOMES = {
+  grasslands: { groundSrc: 'png/grass.png', stompSrc: 'png/grass_stomp.png', edgeSrc: 'png/grass_edge.png' },
+  mushroom:   { groundSrc: 'png/orange_grass.png', stompSrc: 'png/orange_grass_stomp.png', edgeSrc: 'png/orange_grass_edge.png' },
+  snow:       { groundSrc: 'png/snow.png', stompSrc: 'png/snow_stomped.png', edgeSrc: null, regrowDuration: 10 * 60 },
+};
+const grassGround = {}; // biome name -> { groundImg, stompImg, edgeImg, pixelData, regrowCache, regrowDuration }
+for (const gbName in GRASS_GROUND_BIOMES) {
+  const cfg = GRASS_GROUND_BIOMES[gbName];
+  const groundImg = new Image(); groundImg.src = cfg.groundSrc;
+  const stompImg = new Image(); stompImg.src = cfg.stompSrc;
+  const edgeImg = cfg.edgeSrc ? (() => { const img = new Image(); img.src = cfg.edgeSrc; return img; })() : null;
+  grassGround[gbName] = {
+    groundImg, stompImg, edgeImg, pixelData: null, regrowCache: new Map(),
+    regrowDuration: cfg.regrowDuration || GRASS_REGROW_DURATION,
+  };
+}
 
-// Pixel data for the stomp->grass dissolve, captured once both textures finish loading
-let grassPixelData = null; // { w, h, stompData, grassData, noise }
-function tryInitGrassRegrowData() {
-  if (grassPixelData) return;
-  if (!(grassImg.complete && grassImg.naturalWidth > 0 && grassStompImg.complete && grassStompImg.naturalWidth > 0)) return;
-  const w = grassStompImg.naturalWidth, h = grassStompImg.naturalHeight;
+let stompedGrassTiles = new Map(); // tile key -> frameCount it was last stomped at
+
+// Pixel data for a biome's stomp->ground dissolve, captured once its two textures load
+function tryInitGrassRegrowData(gb) {
+  if (gb.pixelData) return;
+  if (!(gb.groundImg.complete && gb.groundImg.naturalWidth > 0 && gb.stompImg.complete && gb.stompImg.naturalWidth > 0)) return;
+  const w = gb.stompImg.naturalWidth, h = gb.stompImg.naturalHeight;
   const tmp = document.createElement('canvas');
   tmp.width = w; tmp.height = h;
   const tctx = tmp.getContext('2d');
-  tctx.drawImage(grassStompImg, 0, 0, w, h);
+  tctx.drawImage(gb.stompImg, 0, 0, w, h);
   const stompData = tctx.getImageData(0, 0, w, h).data;
   tctx.clearRect(0, 0, w, h);
-  tctx.drawImage(grassImg, 0, 0, w, h);
-  const grassData = tctx.getImageData(0, 0, w, h).data;
+  tctx.drawImage(gb.groundImg, 0, 0, w, h);
+  const groundData = tctx.getImageData(0, 0, w, h).data;
   const noise = new Float32Array(w * h);
   for (let i = 0; i < noise.length; i++) noise[i] = Math.random();
-  grassPixelData = { w, h, stompData, grassData, noise };
+  gb.pixelData = { w, h, stompData, groundData, noise };
 }
 
 // Cache of blended regrow canvases, one per currently-regrowing tile. Recomputed at most
 // once per ~1s-worth of progress (64 discrete steps over GRASS_REGROW_DURATION) instead of
 // every frame, since a per-pixel blend is far too costly to redo 60 times a second.
-const regrowBlendCache = new Map(); // tile key -> { step, canvas }
-const GRASS_REGROW_STEPS = 64;
-function getRegrowingTileCanvas(key, progress) {
-  if (!grassPixelData) return null;
+function getRegrowingTileCanvas(gb, key, progress) {
+  if (!gb.pixelData) return null;
   const step = Math.min(GRASS_REGROW_STEPS - 1, Math.floor(progress * GRASS_REGROW_STEPS));
-  const cached = regrowBlendCache.get(key);
+  const cached = gb.regrowCache.get(key);
   if (cached && cached.step === step) return cached.canvas;
-  const { w, h, stompData, grassData, noise } = grassPixelData;
+  const { w, h, stompData, groundData, noise } = gb.pixelData;
   const threshold = step / (GRASS_REGROW_STEPS - 1);
   const out = new Uint8ClampedArray(stompData.length);
   for (let p = 0, px = 0; p < noise.length; p++, px += 4) {
-    const src = noise[p] <= threshold ? grassData : stompData;
+    const src = noise[p] <= threshold ? groundData : stompData;
     out[px] = src[px]; out[px + 1] = src[px + 1]; out[px + 2] = src[px + 2]; out[px + 3] = src[px + 3];
   }
   const canvas = cached ? cached.canvas : document.createElement('canvas');
   canvas.width = w; canvas.height = h;
   canvas.getContext('2d').putImageData(new ImageData(out, w, h), 0, 0);
   const entry = { step, canvas };
-  regrowBlendCache.set(key, entry);
+  gb.regrowCache.set(key, entry);
   return canvas;
 }
 
@@ -818,12 +1090,13 @@ function isGrassEdgeTile(x, y) {
   const key = k(x, y);
   if (grassEdgeCache.hasOwnProperty(key)) return grassEdgeCache[key];
   // A single-tile outline hugging the coastline — true only if an immediate neighbor
-  // (the surrounding ring of 8 tiles) isn't grasslands.
+  // (the surrounding ring of 8 tiles) isn't the same biome as this tile.
+  const myBiome = biome(x, y);
   let isEdge = false;
   for (let dy = -1; dy <= 1 && !isEdge; dy++) {
     for (let dx = -1; dx <= 1; dx++) {
       if (dx === 0 && dy === 0) continue;
-      if (biome(x + dx, y + dy) !== "grasslands") { isEdge = true; break; }
+      if (biome(x + dx, y + dy) !== myBiome) { isEdge = true; break; }
     }
   }
   grassEdgeCache[key] = isEdge;
@@ -851,6 +1124,12 @@ const flowerGifPool = Array.from({length: 60}, () => {
   document.body.appendChild(el);
   return el;
 });
+// Stable tile-key -> pool-element assignment. Without this, a flower that's been on screen
+// for a while could get reshuffled onto a different pool slot as the camera scrolls (the
+// terrain scan order shifts every frame), forcing a src reload — which, for a gif, means a
+// blank re-decode delay. That's the "flowers pop in late" bug: it looked like a render delay
+// but was actually an unnecessary reload of an already-visible flower.
+const flowerElementMap = new Map(); // "x,y" -> assigned <img> element
 
 // ─── FENCED COMPOUND (grasslands-only structure) ────────────────
 const axerImg = new Image(); axerImg.src = 'png/axer.png';
@@ -858,23 +1137,207 @@ const houseImg = new Image(); houseImg.src = 'png/house.png';
 const FENCE_COMPOUND_SIZE = 16; // full 16x16 footprint, iron perimeter + one door tile
 const HOUSE_SIZE = 8; // 8x8 footprint, placed against the wall opposite the door
 let fenceCompounds = []; // holds at most one: { x, y, size, house: {x,y,size}, axer: {...}, wanderBounds }
-let showAxerArrow = false; // toggled by the N key — points at the axer from anywhere on the map
+const axerFenceTiles = new Set(); // Axer's perimeter tile keys ("yellow_block") — always walkable for the player, unlike the key fence
+let showAxerArrow = true; // on by default; the N key toggles it — points at the current objective from anywhere on the map
 let hasKey = false; // earned by beating the mini-game after Axer's challenge
+let keyCount = 0; // total keys held — 1 from Axer, 2 once the King's castle monster is defeated
 let axerDialogCooldown = 0; // frames of grace after the dialog closes before it can trigger again
 let miniGameFromAxer = false; // was the currently-open mini-game launched via Axer's challenge?
+let miniGameFromKing = false; // was the currently-open mini-game launched via the King's quest?
+
+// ─── MINER GATED AREA (third gate — appears once both keys are held) ───────
+const minerImg = new Image(); minerImg.src = 'png/miner.png';
+const mineImg = new Image(); mineImg.src = 'png/mine.png';
+const MINER_FENCE_SIZE = 16;
+const MINE_SIZE = 8; // 8x8 footprint, placed against a wall — same scale as Axer's house
+let minerCompound = null; // { x, y, size, wanderBounds, miner: {x, y, timer} } — null until the King's monster is defeated
+let minerDialogCooldown = 0;
+
+const AXER_SPEECH = {
+  challenge: "\"Hi there little robot! I'd appreciate ya not wrecking my fence! Beat this game and I will give you a key to another challenge.\"",
+  keyReward: "\"Great job buddy! Here's a Key. I've reset your compass to point to the old castle. It's a long ways from here but I expect you can find it now.\"",
+};
+const KING_SPEECH = {
+  quest: "\"Hello! I am glad you've come! I have a monster causing havok in my castle! Will you please remove this beast from my home?\"",
+  reward: "\"Congrats! My hero! Here is a key!\"",
+};
+const MINER_SPEECH = {
+  challenge: "\"Hey there little Robot! Beat this mine mini game and you will get the final key! If you have this key you will no longer see the enemies that spawn from the lava!\"",
+  keyReward: "\"You made it out in one piece! Here's the final key! Those lava critters won't bother you anymore!\"",
+  greet: "\"What's up little robot dude?\"", // after the final key has been earned
+};
+let miniGameFromMiner = false; // was the currently-open mini-game launched via the Miner's challenge?
+let typewriterTimer = null;
+
+function typewriterText(elId, text, onDone) {
+  const el = document.getElementById(elId);
+  el.textContent = "";
+  stopTypewriter();
+  const snd = document.getElementById("talkSound");
+  snd.currentTime = 0; snd.play().catch(() => {});
+  let i = 0;
+  typewriterTimer = setInterval(() => {
+    i++;
+    el.textContent = text.slice(0, i);
+    if (i >= text.length) {
+      stopTypewriter();
+      if (onDone) onDone();
+    }
+  }, 28);
+}
+
+function stopTypewriter() {
+  if (typewriterTimer) { clearInterval(typewriterTimer); typewriterTimer = null; }
+  const snd = document.getElementById("talkSound");
+  snd.pause(); snd.currentTime = 0;
+}
+
+// ─── KEYBOARD NAV FOR YES/NO/OK DIALOGS ─────────────────────────
+// Arrow keys shift focus between a dialog's buttons; Enter/Space activates whichever is
+// focused (native <button> behavior — no extra code needed for that part).
+const DIALOG_NAV = {
+  axerDialog: ["axerYesBtn", "axerNoBtn"],
+  axerKeyDialog: ["axerKeyOkBtn"],
+  kingDialog: ["kingYesBtn", "kingNoBtn"],
+  kingKeyDialog: ["kingKeyOkBtn"],
+  minerDialog: ["minerOkBtn"],
+  miniGameRetryDialog: ["retryYesBtn", "retryNoBtn"],
+};
+function focusDialogDefault(dialogId) {
+  const ids = DIALOG_NAV[dialogId];
+  if (ids && ids.length) document.getElementById(ids[0]).focus();
+}
+document.addEventListener("keydown", e => {
+  if (!["arrowleft", "arrowright", "arrowup", "arrowdown"].includes(e.key.toLowerCase())) return;
+  for (const dialogId in DIALOG_NAV) {
+    const dialog = document.getElementById(dialogId);
+    if (dialog.style.display === "none" || dialog.style.display === "") continue;
+    const ids = DIALOG_NAV[dialogId];
+    if (ids.length < 2) return; // nothing to move between on a single-button dialog
+    e.preventDefault();
+    const buttons = ids.map(id => document.getElementById(id));
+    const curIdx = buttons.indexOf(document.activeElement);
+    const dir = (e.key.toLowerCase() === "arrowleft" || e.key.toLowerCase() === "arrowup") ? -1 : 1;
+    const nextIdx = curIdx === -1 ? 0 : (curIdx + dir + buttons.length) % buttons.length;
+    buttons[nextIdx].focus();
+    return;
+  }
+});
 
 function showAxerDialog() {
   paused = true;
   document.getElementById("bgMusic").pause();
   document.getElementById("axerDialog").style.display = "flex";
+  typewriterText("axerDialogText", AXER_SPEECH.challenge);
+  focusDialogDefault("axerDialog");
 }
 
 function closeAxerDialog(accepted) {
+  stopTypewriter();
   document.getElementById("axerDialog").style.display = "none";
   axerDialogCooldown = 120;
   if (accepted) {
     miniGameFromAxer = true;
     openMiniGame();
+    return;
+  }
+  paused = false;
+  document.getElementById("bgMusic").play().catch(() => {});
+  if (rafId) { cancelAnimationFrame(rafId); rafId = null; }
+  loop();
+}
+
+function closeAxerKeyDialog() {
+  stopTypewriter();
+  document.getElementById("axerKeyDialog").style.display = "none";
+  paused = false;
+  document.getElementById("bgMusic").play().catch(() => {});
+  if (rafId) { cancelAnimationFrame(rafId); rafId = null; }
+  loop();
+}
+
+function showKingDialog() {
+  paused = true;
+  document.getElementById("bgMusic").pause();
+  document.getElementById("kingDialog").style.display = "flex";
+  typewriterText("kingDialogText", KING_SPEECH.quest);
+  focusDialogDefault("kingDialog");
+}
+
+function closeKingDialog(accepted) {
+  stopTypewriter();
+  document.getElementById("kingDialog").style.display = "none";
+  kingDialogCooldown = 5 * 60 * 60; // 5 minutes before the King will ask again
+  if (accepted) {
+    miniGameFromKing = true;
+    openMiniGame("castle");
+    return;
+  }
+  paused = false;
+  document.getElementById("bgMusic").play().catch(() => {});
+  if (rafId) { cancelAnimationFrame(rafId); rafId = null; }
+  loop();
+}
+
+function showKingKeyDialog() {
+  paused = true;
+  document.getElementById("bgMusic").pause();
+  document.getElementById("kingKeyDialog").style.display = "flex";
+  typewriterText("kingKeyDialogText", KING_SPEECH.reward, () => {
+    const keySnd = document.getElementById("keySound");
+    keySnd.currentTime = 0; keySnd.play().catch(() => {});
+  });
+  focusDialogDefault("kingKeyDialog");
+}
+
+function closeKingKeyDialog() {
+  stopTypewriter();
+  document.getElementById("kingKeyDialog").style.display = "none";
+  paused = false;
+  document.getElementById("bgMusic").play().catch(() => {});
+  if (rafId) { cancelAnimationFrame(rafId); rafId = null; }
+  loop();
+}
+
+// One dialog box, three modes: "challenge" (YES/NO — before the final key), "reward" (OK +
+// key jingle — right after beating the mine), "greet" (OK — any visit after that).
+function setMinerDialogMode(mode) {
+  const yesNo = mode === "challenge";
+  document.getElementById("minerYesBtn").style.display = yesNo ? "" : "none";
+  document.getElementById("minerNoBtn").style.display = yesNo ? "" : "none";
+  document.getElementById("minerOkBtn").style.display = yesNo ? "none" : "";
+  DIALOG_NAV.minerDialog = yesNo ? ["minerYesBtn", "minerNoBtn"] : ["minerOkBtn"];
+}
+
+function showMinerDialog() {
+  paused = true;
+  document.getElementById("bgMusic").pause();
+  document.getElementById("minerDialog").style.display = "flex";
+  const challenge = keyCount < 3;
+  setMinerDialogMode(challenge ? "challenge" : "greet");
+  typewriterText("minerDialogText", challenge ? MINER_SPEECH.challenge : MINER_SPEECH.greet);
+  focusDialogDefault("minerDialog");
+}
+
+function showMinerKeyDialog() {
+  paused = true;
+  document.getElementById("bgMusic").pause();
+  document.getElementById("minerDialog").style.display = "flex";
+  setMinerDialogMode("reward");
+  typewriterText("minerDialogText", MINER_SPEECH.keyReward, () => {
+    const keySnd = document.getElementById("keySound");
+    keySnd.currentTime = 0; keySnd.play().catch(() => {});
+  });
+  focusDialogDefault("minerDialog");
+}
+
+function closeMinerDialog(accepted) {
+  stopTypewriter();
+  document.getElementById("minerDialog").style.display = "none";
+  minerDialogCooldown = 120; // ~2s grace, same as Axer's
+  if (accepted) {
+    miniGameFromMiner = true;
+    openMiniGame("mine");
     return;
   }
   paused = false;
@@ -896,20 +1359,17 @@ function canPlaceFenceCompoundAt(ax, ay) {
 
 function spawnFenceCompoundAt(ax, ay) {
   const size = FENCE_COMPOUND_SIZE;
-  const perimeterTiles = [];
-  for (let i = 1; i < size - 1; i++) {
-    perimeterTiles.push({x: ax + i, y: ay});
-    perimeterTiles.push({x: ax + i, y: ay + size - 1});
-    perimeterTiles.push({x: ax, y: ay + i});
-    perimeterTiles.push({x: ax + size - 1, y: ay + i});
-  }
-  const doorTile = perimeterTiles[Math.floor(Math.random() * perimeterTiles.length)];
+  // No door — the whole perimeter is the same yellow-flashing material as the key fence,
+  // and behaves the same way (solid to bosses/enemies, unbreakable, unplaceable-over). The
+  // one difference: axerFenceTiles are always walkable for the player (no key needed), since
+  // the player has to be able to reach Axer before any key exists.
   for (let dy = 0; dy < size; dy++) {
     for (let dx = 0; dx < size; dx++) {
       const tx = ax + dx, ty = ay + dy;
       const onBorder = dx === 0 || dy === 0 || dx === size - 1 || dy === size - 1;
       if (onBorder) {
-        map[k(tx, ty)] = (tx === doorTile.x && ty === doorTile.y) ? "door" : "iron";
+        map[k(tx, ty)] = "yellow_block";
+        axerFenceTiles.add(k(tx, ty));
       } else {
         // Pre-claim the interior so getTile() never rolls a flower/rock decoration here
         map[k(tx, ty)] = 0;
@@ -922,22 +1382,24 @@ function spawnFenceCompoundAt(ax, ay) {
   const iy0 = ay + 1, iy1 = ay + size - 2;
   const hs = HOUSE_SIZE;
 
-  // House goes against the wall opposite the door, centered on the other axis
+  // House goes against a randomly chosen wall, centered on the other axis — there's no door
+  // anymore to be "opposite" of.
   let hx, hy;
   const wanderBounds = { minX: ix0, maxX: ix1, minY: iy0, maxY: iy1 };
-  if (doorTile.y === ay) { // door on top wall -> house against bottom
+  const wallSide = Math.floor(Math.random() * 4); // the OPEN side — house goes on the opposite wall
+  if (wallSide === 0) { // open: top -> house against bottom
     hx = ix0 + Math.floor((ix1 - ix0 + 1 - hs) / 2);
     hy = iy1 - hs + 1;
     wanderBounds.maxY = hy - 1;
-  } else if (doorTile.y === ay + size - 1) { // door on bottom -> house against top
+  } else if (wallSide === 1) { // open: bottom -> house against top
     hx = ix0 + Math.floor((ix1 - ix0 + 1 - hs) / 2);
     hy = iy0;
     wanderBounds.minY = hy + hs;
-  } else if (doorTile.x === ax) { // door on left -> house against right
+  } else if (wallSide === 2) { // open: left -> house against right
     hy = iy0 + Math.floor((iy1 - iy0 + 1 - hs) / 2);
     hx = ix1 - hs + 1;
     wanderBounds.maxX = hx - 1;
-  } else { // door on right -> house against left
+  } else { // open: right -> house against left
     hy = iy0 + Math.floor((iy1 - iy0 + 1 - hs) / 2);
     hx = ix0;
     wanderBounds.minX = hx + hs;
@@ -992,6 +1454,11 @@ function placeFenceCompoundNearSpawn() {
 
 // ─── YELLOW KEY FENCE (far away, only passable once the key is earned) ─────
 const castleImg = new Image(); castleImg.src = 'png/castle.png';
+const castleWithKingImg = new Image(); castleWithKingImg.src = 'png/castle_with_king.png';
+const kingImg = new Image(); kingImg.src = 'png/king.png';
+let enteredKeyCastle = false; // once true, the castle sprite is castle_with_king.png for good
+let kingDialogCooldown = 0;
+let kingSpeechDelayTimer = 0; // frames left before the King's dialog opens after entering
 const YELLOW_FENCE_SIZE = 16;
 const CASTLE_SIZE = 12; // bulk of the 14x14 interior, leaving a 1-tile walkway all around
 let keyFence = null; // { x, y, size } — x,y is the top-left anchor, null until the key is earned
@@ -1043,6 +1510,131 @@ function placeYellowFenceFarAway() {
   spawnYellowFenceAt(ax, ay);
 }
 
+// Detects the player stepping inside the key-gated fence — swaps the castle sprite to
+// castle_with_king.png for good, and pops up the King's welcome dialog (re-triggerable on
+// later visits, cooldown-gated, same pattern as Axer's fence-bump dialog).
+function updateKeyFence() {
+  if (kingDialogCooldown > 0) kingDialogCooldown--;
+  if (kingSpeechDelayTimer > 0) {
+    kingSpeechDelayTimer--;
+    if (kingSpeechDelayTimer <= 0) showKingDialog();
+  }
+  if (!keyFence) return;
+  const inside = player.x >= keyFence.x && player.x < keyFence.x + keyFence.size &&
+                 player.y >= keyFence.y && player.y < keyFence.y + keyFence.size;
+  // kingSpeechDelayTimer being > 0 already blocks this from re-firing during the delay itself
+  if (inside && kingDialogCooldown <= 0 && kingSpeechDelayTimer <= 0 && keyCount < 2) {
+    enteredKeyCastle = true; // castle sprite swaps immediately
+    kingSpeechDelayTimer = 2 * 60; // the King doesn't speak until 2 seconds later
+  }
+}
+
+// ─── MINER'S GATE (far away, only passable once both keys are held) ───────
+function canPlaceMinerFenceAt(ax, ay) {
+  for (let dy = 0; dy < MINER_FENCE_SIZE; dy++) {
+    for (let dx = 0; dx < MINER_FENCE_SIZE; dx++) {
+      if (getTileRaw(ax + dx, ay + dy) !== undefined) return false;
+    }
+  }
+  return true;
+}
+
+function spawnMinerFenceAt(ax, ay) {
+  const size = MINER_FENCE_SIZE;
+  for (let dy = 0; dy < size; dy++) {
+    for (let dx = 0; dx < size; dx++) {
+      const tx = ax + dx, ty = ay + dy;
+      const onBorder = dx === 0 || dy === 0 || dx === size - 1 || dy === size - 1;
+      map[k(tx, ty)] = onBorder ? "miner_block" : 0;
+    }
+  }
+
+  // Interior bounds (inclusive)
+  const ix0 = ax + 1, ix1 = ax + size - 2;
+  const iy0 = ay + 1, iy1 = ay + size - 2;
+  const ms = MINE_SIZE;
+
+  // The mine structure goes against a randomly chosen wall, centered on the other axis —
+  // same placement logic as Axer's house, so the miner still has room to wander around it.
+  let mx, my;
+  const wanderBounds = { minX: ix0, maxX: ix1, minY: iy0, maxY: iy1 };
+  const wallSide = Math.floor(Math.random() * 4); // the OPEN side — mine goes on the opposite wall
+  if (wallSide === 0) { // open: top -> mine against bottom
+    mx = ix0 + Math.floor((ix1 - ix0 + 1 - ms) / 2);
+    my = iy1 - ms + 1;
+    wanderBounds.maxY = my - 1;
+  } else if (wallSide === 1) { // open: bottom -> mine against top
+    mx = ix0 + Math.floor((ix1 - ix0 + 1 - ms) / 2);
+    my = iy0;
+    wanderBounds.minY = my + ms;
+  } else if (wallSide === 2) { // open: left -> mine against right
+    my = iy0 + Math.floor((iy1 - iy0 + 1 - ms) / 2);
+    mx = ix1 - ms + 1;
+    wanderBounds.maxX = mx - 1;
+  } else { // open: right -> mine against left
+    my = iy0 + Math.floor((iy1 - iy0 + 1 - ms) / 2);
+    mx = ix0;
+    wanderBounds.minX = mx + ms;
+  }
+
+  // Stamp the mine footprint — blocks movement like a rock (see "mine"/"mine_sub" checks)
+  for (let dy = 0; dy < ms; dy++) {
+    for (let dx = 0; dx < ms; dx++) {
+      map[k(mx + dx, my + dy)] = (dx === 0 && dy === 0) ? "mine" : "mine_sub";
+    }
+  }
+
+  // Inset the wander area so the miner's (larger than one tile) sprite can't visually
+  // overhang into the fence or the mine structure.
+  const MINER_VISUAL_MARGIN = 1;
+  if (wanderBounds.maxX - wanderBounds.minX > MINER_VISUAL_MARGIN * 2) {
+    wanderBounds.minX += MINER_VISUAL_MARGIN; wanderBounds.maxX -= MINER_VISUAL_MARGIN;
+  }
+  if (wanderBounds.maxY - wanderBounds.minY > MINER_VISUAL_MARGIN * 2) {
+    wanderBounds.minY += MINER_VISUAL_MARGIN; wanderBounds.maxY -= MINER_VISUAL_MARGIN;
+  }
+
+  const cx = Math.round((wanderBounds.minX + wanderBounds.maxX) / 2);
+  const cy = Math.round((wanderBounds.minY + wanderBounds.maxY) / 2);
+  minerCompound = {
+    x: ax, y: ay, size,
+    mine: { x: mx, y: my, size: ms },
+    wanderBounds,
+    miner: { x: cx, y: cy, timer: 30 }
+  };
+}
+
+// Placed the moment the second key is earned (castle mini-game beaten) — far out on the map,
+// same scattershot approach as the yellow key fence.
+function placeMinerFenceFarAway() {
+  if (minerCompound) return;
+  const half = Math.floor(MINER_FENCE_SIZE / 2);
+  const distance = 800 + Math.floor(Math.random() * 400);
+  const angle = Math.random() * Math.PI * 2;
+  let ax = Math.round(Math.cos(angle) * distance) - half;
+  let ay = Math.round(Math.sin(angle) * distance) - half;
+  let tries = 0;
+  while (!canPlaceMinerFenceAt(ax, ay) && tries < 20) { ax += MINER_FENCE_SIZE; tries++; }
+  spawnMinerFenceAt(ax, ay);
+}
+
+function updateMinerCompound() {
+  if (minerDialogCooldown > 0) minerDialogCooldown--;
+  if (!minerCompound) return;
+  const m = minerCompound.miner;
+  if (minerDialogCooldown <= 0 && m.x === player.x && m.y === player.y) {
+    showMinerDialog();
+    return;
+  }
+  m.timer--;
+  if (m.timer <= 0) {
+    m.timer = 40 + Math.floor(Math.random() * 40);
+    const wb = minerCompound.wanderBounds;
+    m.x = Math.min(wb.maxX, Math.max(wb.minX, m.x + Math.floor(Math.random() * 3) - 1));
+    m.y = Math.min(wb.maxY, Math.max(wb.minY, m.y + Math.floor(Math.random() * 3) - 1));
+  }
+}
+
 function updateFenceCompounds() {
   if (axerDialogCooldown > 0) axerDialogCooldown--;
   for (const fc of fenceCompounds) {
@@ -1091,6 +1683,98 @@ let purpleStored = false;
 let purplePickupSpawn = PURPLE_ELEC_SPAWN_INTERVAL;
 const purpleIconImg = new Image(); purpleIconImg.src = 'png/purple_electric.png';
 
+// ─── ELECTRICITY (lightning ammo) + POWER STATIONS ─────────────
+// Every Space-press of lightning costs 1 bolt. The meter is the thin line under the HUD:
+// yellow while there's charge, solid red when empty. Power stations (2x4 tiles) are
+// scattered around the map; bumping into one refills the meter — once per day per station.
+const LIGHTNING_MAX = 300;
+const POWERSTATION_CHANCE = 0.000125; // per freshly generated tile (1/4 of the original 0.0005)
+let lightningCharge = LIGHTNING_MAX;
+let dayNumber = 0; // full day/night cycles completed — bumped in updateDayNight()
+const powerStationUsedDay = new Map(); // anchor key -> dayNumber it was last used on
+const powerStationImg = new Image(); powerStationImg.src = 'png/powerstation.png';
+let elecToastCooldown = 0; // frames — keeps "out of power" / "spent" toasts from spamming
+const _elecBarEl = document.getElementById("elecBar"), _elecFillEl = document.getElementById("elecFill");
+let _elecShown = -1;
+
+function updateElecBar() {
+  if (lightningCharge === _elecShown) return;
+  _elecShown = lightningCharge;
+  _elecFillEl.style.width = (lightningCharge / LIGHTNING_MAX * 100) + "%";
+  _elecBarEl.classList.toggle("empty", lightningCharge <= 0);
+}
+
+// Stamp a 2-wide x 4-tall station with its top-left anchor at (x, y), if the footprint is free
+function tryPlacePowerStation(x, y) {
+  for (let dy = 0; dy < 4; dy++)
+    for (let dx = 0; dx < 2; dx++) {
+      if (dx === 0 && dy === 0) continue;
+      const raw = getTileRaw(x + dx, y + dy);
+      if (raw !== undefined && raw !== 0) return false;
+    }
+  for (let dy = 0; dy < 4; dy++)
+    for (let dx = 0; dx < 2; dx++)
+      if (dx !== 0 || dy !== 0) map[k(x + dx, y + dy)] = "powerstation_sub";
+  return true;
+}
+
+function findPowerStationAnchor(x, y) {
+  for (let dy = 0; dy >= -3; dy--)
+    for (let dx = 0; dx >= -1; dx--)
+      if (getTileRaw(x + dx, y + dy) === "powerstation") return { x: x + dx, y: y + dy };
+  return null;
+}
+
+function isPowerStationActive(ax, ay) { return powerStationUsedDay.get(k(ax, ay)) !== dayNumber; }
+
+function touchPowerStation(x, y) {
+  const a = findPowerStationAnchor(x, y);
+  if (!a) return;
+  if (!isPowerStationActive(a.x, a.y)) {
+    if (elecToastCooldown <= 0) { showToast("🔌 This power station is drained — it recharges tomorrow"); elecToastCooldown = 180; }
+    return;
+  }
+  if (lightningCharge >= LIGHTNING_MAX) {
+    if (elecToastCooldown <= 0) { showToast("⚡ Already fully charged"); elecToastCooldown = 180; }
+    return; // don't waste today's charge on a full meter
+  }
+  lightningCharge = LIGHTNING_MAX;
+  powerStationUsedDay.set(k(a.x, a.y), dayNumber);
+  spawnParticles(a.x + 1, a.y + 2, "#66ccff", 20, 2.5);
+  spawnParticles(player.x, player.y, "#ffd400", 14, 2);
+  showToast("⚡ RECHARGED!");
+  const snd = document.getElementById("purpleSound");
+  snd.currentTime = 0; snd.play().catch(() => {});
+}
+
+// ─── EQUIPPED POWER (lightning / ice / demon laser) ─────────────
+// Lightning is the default main-fire power; ice and demon-laser are alternates the player
+// can toggle between via the HUD icons. Switching never touches rage/purple, which remain a
+// separate pickup-based system layered on top of whichever power is equipped.
+let equippedPower = 'lightning'; // 'lightning' | 'ice' | 'laser'
+const lightningPowerImg = new Image(); lightningPowerImg.src = 'png/lightning_power.png';
+const icePowerImg = new Image(); icePowerImg.src = 'png/ice_power.png';
+const demonLaserPowerImg = new Image(); demonLaserPowerImg.src = 'png/demon_Laser_power.png';
+const ICE_FREEZE_DURATION = 7 * 60; // frozen enemies/bosses thaw after 7 seconds
+const DEMON_LASER_COOLDOWN = 5 * 60; // one laser shot every 5 seconds
+const DEMON_LASER_DAMAGE = 7; // takes 3 hits to kill a demon (DEMON_HP is 20: 7+7+7=21)
+let demonLasers = []; // { x, y, dx, dy, dist } — heat-seeking, demons only, max one at a time
+
+function selectPower(p) {
+  equippedPower = p;
+  const icons = { lightning: "powerIconLightning", ice: "powerIconIce", laser: "powerIconLaser" };
+  for (const key in icons) {
+    const el = document.getElementById(icons[key]);
+    if (key === p) {
+      el.style.borderColor = "#88ff88";
+      el.style.boxShadow = "0 0 8px #44aa44";
+    } else {
+      el.style.borderColor = "#1a4a1a";
+      el.style.boxShadow = "none";
+    }
+  }
+}
+
 const WRENCH_SPAWN_INTERVAL = 50 * 60;
 let wrenchPickups = [];
 let wrenchPickupSpawn = WRENCH_SPAWN_INTERVAL;
@@ -1121,6 +1805,39 @@ let rainbowPickupSpawn = RAINBOW_SPAWN_INTERVAL;
 let rainbowFlicker = 0;
 const RAINBOW_FLICKER_DURATION = 90;
 let rainbowSpawnSuppressTimer = 0;
+
+// Screen-space falling snow — drifts whenever the player is standing in the snow biome
+const SNOWFLAKE_COUNT = 90;
+const snowflakes = Array.from({length: SNOWFLAKE_COUNT}, () => ({
+  x: Math.random(), y: Math.random(),
+  speed: 0.6 + Math.random() * 1.2, drift: (Math.random() - 0.5) * 0.4, size: 1.5 + Math.random() * 2.5,
+}));
+
+// Aurora only triggers if the player is in the snow biome the instant night falls. Leaving
+// the snow biome afterward fades it out for good — stepping back onto snow doesn't restart
+// or revive it. It can only trigger again at the start of the next night cycle.
+let wasNight = false;
+let auroraState = "off"; // "off" | "active" | "fading"
+let auroraFadeLevel = 0; // 1 = full strength, ramps to 0 while "fading"
+const AURORA_FADE_FRAMES = 5 * 60; // ~5 seconds to fade out once the player leaves snow
+// Slow random-walk modulation per band — eased toward a new random target every few seconds
+// so the curtains never repeat the exact same shimmer, without looking jittery frame-to-frame.
+// Confined to the top of the screen so it doesn't dominate the view.
+const AURORA_BAND_COUNT = 5;
+const AURORA_MAX_HEIGHT = 255;
+const AURORA_PIXEL_BLOCK = 12; // big, bulky pixelation scale — rendered small, upscaled with no smoothing
+let auroraPixelCanvas = null, auroraPixelCtx = null;
+
+// Sunrise light beams — warm golden rays that streak left to right across the whole screen
+// during the DAWN window (dayTime 0.9-1.0), rendered with the same bulky pixelation as the
+// aurora (small offscreen canvas, upscaled with smoothing off).
+const SUNRISE_START = 0.9, SUNRISE_END = 1.0;
+const SUNRISE_BEAM_COUNT = 1;
+let sunriseBeamCanvas = null, sunriseBeamCtx = null;
+const auroraDrift = Array.from({length: AURORA_BAND_COUNT}, () => ({
+  phase: Math.random() * 10, ampMod: 1, target: 1, retarget: 60 + Math.floor(Math.random() * 120),
+  freqMod: 1, freqTarget: 1, freqRetarget: 80 + Math.floor(Math.random() * 160), // frequency drift
+}));
 const rainbowIconImg = new Image(); rainbowIconImg.src = 'png/rainbow.png';
 
 // ─── MYSTERY POWERUP STATE ────────────────────────────────────
@@ -1224,6 +1941,9 @@ function setTile(x, y, v) {
 function getTileRaw(x, y) { return map[k(x, y)]; }
 
 function biome(x, y) {
+  // Peaceful Mode's Grassland/Snow World choice overrides the whole map to a single biome
+  if (worldType === 'grassland') return "grasslands";
+  if (worldType === 'snow') return "snow";
   // Smooth, low-frequency wobble (large wavelength, not per-tile noise) so borders ripple
   // like a natural coastline instead of a perfectly smooth curve — and, critically, instead
   // of fragmenting into salt-and-pepper pixel noise the way per-tile jitter did.
@@ -1239,6 +1959,7 @@ function biome(x, y) {
   if (v > 0)    return "plains";
   if (v > -0.5) return "pine";
   if (v > -1)   return "mushroom";
+  if (v > -1.8) return "snow";
   return "desert";
 }
 
@@ -1249,6 +1970,8 @@ function getTile(x, y) {
   let tile = 0;
   if (Math.random() < 0.002) {
     tile = "lava"; spawnPoints.push({ x, y });
+  } else if (Math.random() < POWERSTATION_CHANCE && tryPlacePowerStation(x, y)) {
+    tile = "powerstation"; // scattered across every biome
   } else {
     if      (b === "forest"   && Math.random() < 0.08) {
       let ok = true;
@@ -1296,6 +2019,43 @@ function getTile(x, y) {
         for (let dy = 0; dy < 4; dy++)
           for (let dx = 0; dx < 4; dx++)
             if (dx !== 0 || dy !== 0) map[k(x + dx, y + dy)] = "cactus_sub";
+      }
+    }
+    else if (b === "snow" && Math.random() < 0.05) {
+      let ok = true;
+      outerS: for (let dy = 0; dy < 4; dy++) {
+        for (let dx = 0; dx < 4; dx++) {
+          if (dx === 0 && dy === 0) continue;
+          const raw = getTileRaw(x + dx, y + dy);
+          if (raw !== undefined && raw !== 0) { ok = false; break outerS; }
+        }
+      }
+      if (ok) {
+        tile = "snow_tree";
+        for (let dy = 0; dy < 4; dy++)
+          for (let dx = 0; dx < 4; dx++)
+            if (dx !== 0 || dy !== 0) map[k(x + dx, y + dy)] = "snow_tree_sub";
+      }
+    }
+    else if (b === "snow") {
+      const roll = Math.random();
+      if (roll < 0.02) {
+        tile = "grass_rock"; // reused rock decoration — rock_01-03
+      } else if (roll < 0.04) {
+        let ok = true;
+        outerM: for (let dy = 0; dy < 3; dy++) {
+          for (let dx = 0; dx < 3; dx++) {
+            if (dx === 0 && dy === 0) continue;
+            const raw = getTileRaw(x + dx, y + dy);
+            if (raw !== undefined && raw !== 0) { ok = false; break outerM; }
+          }
+        }
+        if (ok) {
+          tile = "snow_man";
+          for (let dy = 0; dy < 3; dy++)
+            for (let dx = 0; dx < 3; dx++)
+              if (dx !== 0 || dy !== 0) map[k(x + dx, y + dy)] = "snow_man_sub";
+        }
       }
     }
     else if (b === "mushroom" && Math.random() < 0.07) tile = "🍄";
@@ -1406,13 +2166,22 @@ document.addEventListener("keydown", e => {
     document.getElementById("purpleSound").muted = muted;
     document.getElementById("shootSound").muted = muted;
     document.getElementById("fireAtNightSound").muted = muted;
+    document.getElementById("snowManSound").muted = muted;
+    document.getElementById("keySound").muted = muted;
+    document.getElementById("miniGameMusic").muted = muted;
+    document.getElementById("jumpSound").muted = muted;
+    document.getElementById("talkSound").muted = muted;
+    document.getElementById("demonDeathSound").muted = muted;
   }
   if (e.key.toLowerCase() === "n" && gameStarted) {
     showAxerArrow = !showAxerArrow;
     if (!showAxerArrow) document.getElementById("axerArrow").style.display = "none";
   }
   if (e.key.toLowerCase() === "l" && gameStarted) {
-    openMiniGame();
+    openMiniGame("mine"); // debug shortcut — points at whichever mini-game is being worked on
+  }
+  if (e.key === "2" && gameStarted) {
+    openMiniGame("castle");
   }
 });
 document.addEventListener("keyup", e => {
@@ -1458,8 +2227,10 @@ function handleMovement() {
   if (dx === 0 && dy === 0) { player.moveHeld = false; return; }
   const nx = player.x + dx, ny = player.y + dy;
   const nt = getTile(nx, ny);
-  if (nt === "iron" || nt === "🪨" || nt === "rock_lg" || nt === "rock_sub" || nt === "grass_rock" || nt === "house" || nt === "house_sub" || nt === "castle" || nt === "castle_sub") return;
-  if (nt === "yellow_block" && !hasKey) return;
+  if (nt === "powerstation" || nt === "powerstation_sub") { touchPowerStation(nx, ny); return; }
+  if (nt === "iron" || nt === "🪨" || nt === "rock_lg" || nt === "rock_sub" || nt === "grass_rock" || nt === "house" || nt === "house_sub" || nt === "castle" || nt === "castle_sub" || nt === "mine" || nt === "mine_sub") return;
+  if (nt === "yellow_block" && !hasKey && !axerFenceTiles.has(k(nx, ny))) return;
+  if (nt === "miner_block" && keyCount < 2) return;
   if (!player.moveHeld) {
     player.x += dx; player.y += dy;
     player.moveHeld = true; player.moveDelay = player.moveSpeed;
@@ -1481,40 +2252,45 @@ function handleMovement() {
 
 const FLOWER_STOMP_COLORS = { flower_yellow: "#ffee44", flower_pink: "#ff88cc", flower_blue: "#66aaff" };
 function stompGrass() {
-  if (biome(player.x, player.y) !== "grasslands") return;
+  if (!grassGround[biome(player.x, player.y)]) return;
   if (!isGrassEdgeTile(player.x, player.y)) stompedGrassTiles.set(k(player.x, player.y), frameCount);
   const t = getTile(player.x, player.y);
   if (FLOWER_STOMP_COLORS[t]) {
     spawnParticles(player.x, player.y, FLOWER_STOMP_COLORS[t], 8, 1.5);
     setTile(player.x, player.y, 0);
+  } else if (t === "snow_man" || t === "snow_man_sub") {
+    destroySnowMan(player.x, player.y);
   }
 }
 
 function handleActions() {
   if (player.hp <= 0) return;
   const x = player.x, y = player.y;
-  if (keys["b"]) setTile(x, y, "🪨");
-  if (keys["y"]) setTile(x, y, "🌳");
-  if (keys["r"]) setTile(x, y, "🌵");
-  if (keys["u"]) setTile(x, y, "🍄");
-  if (keys["t"]) setTile(x, y, "iron");
-  if (keys["g"]) setTile(x, y, "door");
-  if (keys["f"]) {
-    const isNight = dayTime > 0.45 && dayTime < 0.95;
-    if (isNight) {
-      showToast("🤖 OH NO!!! I can't get the fire started at night! 🤖", 7000, true);
-      const fan = document.getElementById("fireAtNightSound");
-      fan.currentTime = 0; fan.play().catch(() => {});
-      keys["f"] = false;
-    } else {
-      if (activeFires.length < 20) {
-        setTile(x, y, "🔥");
-        activeFires.push({ x, y, ttl: 30 * 60 });
+  const onYellowFence = getTile(x, y) === "yellow_block" || getTile(x, y) === "miner_block"; // can't place anything over a fence
+  if (!onYellowFence) {
+    if (keys["b"]) setTile(x, y, "🪨");
+    if (keys["y"]) setTile(x, y, "🌳");
+    if (keys["r"]) setTile(x, y, "🌵");
+    if (keys["u"]) setTile(x, y, "🍄");
+    if (keys["t"]) setTile(x, y, "iron");
+    if (keys["g"]) setTile(x, y, "door");
+    if (keys["f"]) {
+      const isNight = dayTime > 0.45 && dayTime < 0.95;
+      if (isNight) {
+        showToast("🤖 OH NO!!! I can't get the fire started at night! 🤖", 7000, true);
+        const fan = document.getElementById("fireAtNightSound");
+        fan.currentTime = 0; fan.play().catch(() => {});
+        keys["f"] = false;
+      } else {
+        if (activeFires.length < 20) {
+          setTile(x, y, "🔥");
+          activeFires.push({ x, y, ttl: 30 * 60 });
+        }
+        keys["f"] = false;
       }
-      keys["f"] = false;
     }
+    if (keys["h"]) { setTile(x, y, "lava"); spawnPoints.push({ x, y }); }
   }
-  if (keys["h"]) { setTile(x, y, "lava"); spawnPoints.push({ x, y }); }
   if (keys["z"] && !actionCooldown["bossSpawn"] && !peacefulMode) {
     const angle = Math.random() * Math.PI * 2;
     const dist = 12 + Math.floor(Math.random() * 6);
@@ -1559,7 +2335,25 @@ function handleActions() {
       showToast("😡 RAGE ACTIVATED!");
       const rs = document.getElementById("rageSound");
       rs.currentTime = 0; rs.play().catch(() => {});
+    } else if (rageTimer <= 0 && purpleTimer <= 0 && equippedPower === "ice") {
+      projectiles.push({ x: player.x, y: player.y, dx: 0, dy: -1, dist: 0, type: "ice", spin: 0 });
+      spawnParticles(player.x, player.y, "#66ccff", 12, 2);
+      const ss = document.getElementById("shootSound");
+      ss.currentTime = 0; ss.play().catch(() => {});
+    } else if (rageTimer <= 0 && purpleTimer <= 0 && equippedPower === "laser") {
+      if (!actionCooldown["demonLaser"] && demonLasers.length === 0) {
+        demonLasers.push({ x: player.x, y: player.y, dx: 0, dy: -1, dist: 0 });
+        spawnParticles(player.x, player.y, "#ff2244", 12, 2);
+        actionCooldown["demonLaser"] = DEMON_LASER_COOLDOWN;
+        const ss = document.getElementById("shootSound");
+        ss.currentTime = 0; ss.play().catch(() => {});
+      }
+    } else if (rageTimer <= 0 && purpleTimer <= 0 && lightningCharge <= 0) {
+      // Out of electricity — a little fizzle instead of a blast
+      spawnParticles(player.x, player.y, "#ff4444", 5, 1);
+      if (elecToastCooldown <= 0) { showToast("⚡ Out of power! Find a power station"); elecToastCooldown = 180; }
     } else if (rageTimer <= 0 && purpleTimer <= 0) {
+      lightningCharge--;
       const dirs = [[0,-1],[0,1],[-1,0],[1,0],[-1,-1],[1,-1],[-1,1],[1,1]];
       for (const [dx, dy] of dirs)
         projectiles.push({ x: player.x, y: player.y, dx, dy, dist: 0, type: "lightning" });
@@ -1599,7 +2393,8 @@ function updateEnemies() {
   const isNight = dayTime > 0.45 && dayTime < 0.95;
   const spawnRate = isNight ? 0.06 : 0.025;
   const maxEnemies = 20;
-  if (enemies.length < maxEnemies && Math.random() < spawnRate && spawnPoints.length > 0 && rainbowSpawnSuppressTimer <= 0) {
+  // keyCount >= 3: the Miner's final key — lava portals stop spawning enemies for good
+  if (keyCount < 3 && enemies.length < maxEnemies && Math.random() < spawnRate && spawnPoints.length > 0 && rainbowSpawnSuppressTimer <= 0) {
     const s = spawnPoints[Math.floor(Math.random() * spawnPoints.length)];
     const pool = isNight ? ENEMY_TYPES : ENEMY_TYPES.filter(e => !e.night);
     const type = pool[Math.floor(Math.random() * pool.length)];
@@ -1629,6 +2424,8 @@ function updateEnemies() {
       continue;
     }
 
+    if (e.frozen > 0) { e.frozen--; continue; } // frozen solid — no movement, no attack
+
     e.timer--;
     if (e.timer <= 0) {
       e.timer = e.speed;
@@ -1637,10 +2434,10 @@ function updateEnemies() {
       for (const [ndx, ndy] of [[dx, dy],[dx, 0],[0, dy]]) {
         const nx = e.x + ndx, ny = e.y + ndy;
         const tile = getTile(nx, ny);
-        if (tile === "iron" || tile === "door" || tile === "rock_lg" || tile === "rock_sub" || tile === "grass_rock" || tile === "house" || tile === "house_sub" || tile === "yellow_block" || tile === "castle" || tile === "castle_sub") continue;
+        if (tile === "iron" || tile === "door" || tile === "rock_lg" || tile === "rock_sub" || tile === "grass_rock" || tile === "house" || tile === "house_sub" || tile === "yellow_block" || tile === "miner_block" || tile === "castle" || tile === "castle_sub" || tile === "mine" || tile === "mine_sub" || tile === "snow_man" || tile === "snow_man_sub" || tile === "powerstation" || tile === "powerstation_sub") continue;
         if (enemyOccupied.has(k(nx, ny))) continue;
         // Don't clear fire tiles — let enemies step onto them instead
-        if (tile !== 0 && tile !== "lava" && tile !== "🔥" && tile !== "🌳" && tile !== "tree_sub" && tile !== "🌲" && tile !== "barren_sub" && tile !== "🌵" && tile !== "cactus_sub" && tile !== "flower_yellow" && tile !== "flower_pink" && tile !== "flower_blue") setTile(nx, ny, 0);
+        if (tile !== 0 && tile !== "lava" && tile !== "🔥" && tile !== "🌳" && tile !== "tree_sub" && tile !== "🌲" && tile !== "barren_sub" && tile !== "🌵" && tile !== "cactus_sub" && tile !== "flower_yellow" && tile !== "flower_pink" && tile !== "flower_blue" && tile !== "snow_tree" && tile !== "snow_tree_sub") setTile(nx, ny, 0);
         enemyOccupied.delete(k(e.x, e.y));
         enemyOccupied.add(k(nx, ny));
         e.x = nx; e.y = ny; moved = true;
@@ -1908,7 +2705,7 @@ function updateRage() {
             }
           }
           const t = getTile(tx, ty);
-          if (t !== 0 && t !== "lava" && t !== "yellow_block") setTile(tx, ty, 0);
+          if (t !== 0 && t !== "lava" && t !== "yellow_block" && t !== "miner_block" && t !== "house" && t !== "house_sub" && t !== "castle" && t !== "castle_sub" && t !== "mine" && t !== "mine_sub" && t !== "powerstation" && t !== "powerstation_sub") setTile(tx, ty, 0);
         }
       }
       spawnParticles(player.x, player.y, "#ff4400", 6, 2.5);
@@ -1968,6 +2765,8 @@ function updateDemons() {
       fireballs.push({ x: d.x, y: d.y, dx: ddx / len * 0.18, dy: ddy / len * 0.18, dist: 0 });
     }
     if (d.hp <= 0) {
+      const death = document.getElementById("demonDeathSound");
+      death.currentTime = 0; death.play().catch(() => {});
       spawnParticles(d.x, d.y, "#ff4400", 20, 3);
       spawnParticles(d.x, d.y, "#ffd700", 10, 2);
       spawnTextParticle(d.x, d.y - 1, "DEMON SLAIN!", "#ff6600");
@@ -2156,20 +2955,164 @@ function updateCorruptedProjectiles() {
   }
 }
 
+// Given any tile of a 3x3 snowman footprint, finds the anchor ("snow_man") tile — the
+// anchor is always the footprint's top-left corner, so it's at most 2 tiles up/left.
+function findSnowManAnchor(x, y) {
+  for (let dy = 0; dy >= -2; dy--) {
+    for (let dx = 0; dx >= -2; dx--) {
+      if (getTileRaw(x + dx, y + dy) === "snow_man") return { x: x + dx, y: y + dy };
+    }
+  }
+  return null;
+}
+
+// Clears a snowman's whole 3x3 footprint, with a white poof and its sound effect. x,y can be
+// any tile of the footprint — shot by the player's projectile, or just walked into.
+function destroySnowMan(x, y) {
+  const anchor = findSnowManAnchor(x, y);
+  if (!anchor) return;
+  for (let sdy = 0; sdy < 3; sdy++)
+    for (let sdx = 0; sdx < 3; sdx++)
+      setTile(anchor.x + sdx, anchor.y + sdy, 0);
+  spawnParticles(anchor.x + 1, anchor.y + 1, "#ffffff", 18, 2.5);
+  const snd = document.getElementById("snowManSound");
+  snd.currentTime = 0; snd.play().catch(() => {});
+}
+
+// ─── LIVING SNOWMEN ─────────────────────────────────────────
+// Hit a snowman with ice power and it comes alive: it hops after the nearest lava monster or
+// demon, smashes the first one its 3x3 body touches, and poofs away — one kill each. With
+// nothing to chase it tags along near the player. It glides over terrain (it's magic snow),
+// never overlaps another snowman, and melts after a minute if it never finds a target.
+const SNOWMAN_STEP = 10;           // frames per one-tile hop — quicker than any enemy
+const SNOWMAN_LIFE = 60 * 60;      // 60 seconds alive, then it melts
+const SNOWMAN_SIGHT = 25;          // tiles — how far away it notices enemies
+const SNOWMAN_FOLLOW_GAP = 3;      // tiles — idle snowmen stay about this close to the player
+let livingSnowmen = []; // { x, y (center tile of its 3x3 body), timer, life, hop, faceLeft }
+
+function awakenSnowMan(x, y) {
+  const anchor = findSnowManAnchor(x, y);
+  if (!anchor) return;
+  for (let sdy = 0; sdy < 3; sdy++)
+    for (let sdx = 0; sdx < 3; sdx++)
+      setTile(anchor.x + sdx, anchor.y + sdy, 0);
+  livingSnowmen.push({
+    x: anchor.x + 1, y: anchor.y + 1, timer: 30, life: SNOWMAN_LIFE, hop: 0,
+    faceLeft: ((anchor.x * 13 + anchor.y * 7) >>> 0) % 2 === 0, // same facing it had as scenery
+  });
+  spawnParticles(anchor.x + 1, anchor.y + 1, "#aaddff", 18, 2.5);
+  spawnParticles(anchor.x + 1, anchor.y + 1, "#ffffff", 10, 1.5);
+  showToast("☃️ The snowman came alive!");
+  const snd = document.getElementById("snowManSound");
+  snd.currentTime = 0; snd.play().catch(() => {});
+}
+
+function meltSnowMan(i) {
+  const s = livingSnowmen[i];
+  spawnParticles(s.x, s.y, "#ffffff", 14, 2);
+  spawnParticles(s.x, s.y, "#66ccff", 8, 1.2);
+  livingSnowmen.splice(i, 1);
+}
+
+// Same poof + sound as bumping into a scenery snowman (destroySnowMan)
+function poofSnowMan(i) {
+  const s = livingSnowmen[i];
+  spawnParticles(s.x, s.y, "#ffffff", 18, 2.5);
+  const snd = document.getElementById("snowManSound");
+  snd.currentTime = 0; snd.play().catch(() => {});
+  livingSnowmen.splice(i, 1);
+}
+
+// Would a living snowman centered at (cx, cy) overlap another snowman — living or scenery?
+function snowManSpotBlocked(self, cx, cy) {
+  for (const o of livingSnowmen) {
+    if (o !== self && Math.abs(o.x - cx) <= 2 && Math.abs(o.y - cy) <= 2) return true;
+  }
+  for (let dy = -1; dy <= 1; dy++)
+    for (let dx = -1; dx <= 1; dx++) {
+      const t = getTileRaw(cx + dx, cy + dy);
+      if (t === "snow_man" || t === "snow_man_sub") return true;
+    }
+  return false;
+}
+
+function updateLivingSnowmen() {
+  for (let i = livingSnowmen.length - 1; i >= 0; i--) {
+    const s = livingSnowmen[i];
+    s.life--;
+    if (s.hop > 0) s.hop--;
+    const distToPlayer = Math.max(Math.abs(s.x - player.x), Math.abs(s.y - player.y));
+    if (s.life <= 0 || distToPlayer > 45) { meltSnowMan(i); continue; }
+
+    s.timer--;
+    if (s.timer <= 0) {
+      s.timer = SNOWMAN_STEP;
+      let target = null, best = SNOWMAN_SIGHT;
+      for (const e of enemies.concat(demons)) {
+        if (e.hp !== undefined && e.maxHp !== undefined && e.hp <= 0) continue; // demon already dying
+        const d = Math.max(Math.abs(e.x - s.x), Math.abs(e.y - s.y));
+        if (d < best) { best = d; target = e; }
+      }
+      let tx = null, ty = null;
+      if (target) { tx = target.x; ty = target.y; }
+      else if (distToPlayer > SNOWMAN_FOLLOW_GAP) { tx = player.x; ty = player.y; }
+      if (tx !== null) {
+        const dx = Math.sign(tx - s.x), dy = Math.sign(ty - s.y);
+        // Diagonal first, then each straight option — skip any that would overlap a snowman
+        for (const [mx, my] of [[dx, dy], [dx, 0], [0, dy]]) {
+          if (mx === 0 && my === 0) continue;
+          if (snowManSpotBlocked(s, s.x + mx, s.y + my)) continue;
+          s.x += mx; s.y += my; s.hop = SNOWMAN_STEP;
+          if (mx !== 0) s.faceLeft = mx < 0;
+          break;
+        }
+      }
+    }
+
+    // One kill, then poof — checked every frame so a monster that walks into the snowman
+    // counts too, not just one it hops onto
+    const lavaIdx = enemies.findIndex(e => Math.abs(e.x - s.x) <= 1 && Math.abs(e.y - s.y) <= 1);
+    if (lavaIdx !== -1) {
+      const e = enemies[lavaIdx];
+      spawnParticles(e.x, e.y, "#66ccff", 6, 1.5);
+      spawnTextParticle(e.x, e.y, `+${e.xp}XP`, "#aaddff");
+      xp += e.xp; score += e.xp * 10;
+      enemies.splice(lavaIdx, 1);
+      checkLevelUp();
+      poofSnowMan(i);
+      continue;
+    }
+    const demon = demons.find(d => d.hp > 0 && Math.abs(d.x - s.x) <= 1 && Math.abs(d.y - s.y) <= 1);
+    if (demon) {
+      demon.hp = 0; // updateDemons handles the death — sound, "DEMON SLAIN!", score and XP
+      spawnParticles(demon.x, demon.y, "#66ccff", 8, 1.5);
+      poofSnowMan(i);
+      continue;
+    }
+  }
+}
+
 function updateProjectiles() {
   for (let i = projectiles.length - 1; i >= 0; i--) {
     const p = projectiles[i];
+    const isIce = p.type === "ice";
     p.x += p.dx; p.y += p.dy; p.dist++;
+    if (isIce) p.spin = (p.spin || 0) + 18; // spins as it travels
     let hit = false;
     for (let j = enemies.length - 1; j >= 0; j--) {
       if (enemies[j].x === Math.round(p.x) && enemies[j].y === Math.round(p.y)) {
-        enemies[j].curHp--;
-        if (enemies[j].curHp <= 0) {
-          spawnParticles(enemies[j].x, enemies[j].y, "#ff8800", 6);
-          spawnTextParticle(enemies[j].x, enemies[j].y, `+${enemies[j].xp}XP`);
-          xp += enemies[j].xp; score += enemies[j].xp * 10;
-          enemies.splice(j, 1);
-          checkLevelUp();
+        if (isIce) {
+          enemies[j].frozen = ICE_FREEZE_DURATION;
+          spawnParticles(enemies[j].x, enemies[j].y, "#66ccff", 8, 1.5);
+        } else {
+          enemies[j].curHp--;
+          if (enemies[j].curHp <= 0) {
+            spawnParticles(enemies[j].x, enemies[j].y, "#ff8800", 6);
+            spawnTextParticle(enemies[j].x, enemies[j].y, `+${enemies[j].xp}XP`);
+            xp += enemies[j].xp; score += enemies[j].xp * 10;
+            enemies.splice(j, 1);
+            checkLevelUp();
+          }
         }
         hit = true; break;
       }
@@ -2177,14 +3120,22 @@ function updateProjectiles() {
     if (!hit) {
       for (let j = bosses.length - 1; j >= 0; j--) {
         if (Math.abs(p.x - bosses[j].x) <= 1 && Math.abs(p.y - bosses[j].y) <= 1) {
-          bosses[j].hp -= 5; hit = true;
-          spawnParticles(bosses[j].x, bosses[j].y, "#ff4444", 4, 1);
-          spawnTextParticle(bosses[j].x, bosses[j].y - 1, "-5", "#ff4444");
+          if (isIce) {
+            bosses[j].frozen = ICE_FREEZE_DURATION;
+            spawnParticles(bosses[j].x, bosses[j].y, "#66ccff", 6, 1.5);
+          } else {
+            bosses[j].hp -= 5;
+            spawnParticles(bosses[j].x, bosses[j].y, "#ff4444", 4, 1);
+            spawnTextParticle(bosses[j].x, bosses[j].y - 1, "-5", "#ff4444");
+          }
+          hit = true;
           break;
         }
       }
     }
-    if (!hit) {
+    // Ice only freezes enemies/bosses, freezes lava over, and brings snowmen to life (handled
+    // below) — demon, alien-spawner and snowman-smashing checks are skipped for ice.
+    if (!hit && !isIce) {
       for (let j = demons.length - 1; j >= 0; j--) {
         if (Math.abs(p.x - demons[j].x) <= 1 && Math.abs(p.y - demons[j].y) <= 1) {
           demons[j].hp -= 5; hit = true;
@@ -2194,7 +3145,7 @@ function updateProjectiles() {
         }
       }
     }
-    if (!hit) {
+    if (!hit && !isIce) {
       for (let j = alienSpawners.length - 1; j >= 0; j--) {
         const s = alienSpawners[j];
         if (!s.defeated && Math.abs(p.x - s.x) <= 1 && Math.abs(p.y - s.y) <= 1) {
@@ -2210,7 +3161,68 @@ function updateProjectiles() {
         }
       }
     }
+    if (!hit && !isIce) {
+      const px2 = Math.round(p.x), py2 = Math.round(p.y);
+      const pt = getTile(px2, py2);
+      if (pt === "snow_man" || pt === "snow_man_sub") {
+        destroySnowMan(px2, py2);
+        hit = true;
+      }
+    }
+    if (!hit && isIce) {
+      // Ice brings a snowman to life instead of smashing it
+      const px2 = Math.round(p.x), py2 = Math.round(p.y);
+      const pt = getTile(px2, py2);
+      if (pt === "snow_man" || pt === "snow_man_sub") {
+        awakenSnowMan(px2, py2);
+        hit = true;
+      }
+    }
+    if (!hit && isIce) {
+      // Freeze a lava portal into permanent snow — it stops flickering, stops hurting the
+      // player, and any spawnPoints anchored there are removed so nothing spawns from it again.
+      const px2 = Math.round(p.x), py2 = Math.round(p.y);
+      if (getTile(px2, py2) === "lava") {
+        setTile(px2, py2, "ice_snow");
+        for (let si = spawnPoints.length - 1; si >= 0; si--) {
+          if (spawnPoints[si].x === px2 && spawnPoints[si].y === py2) spawnPoints.splice(si, 1);
+        }
+        spawnParticles(px2, py2, "#aaddff", 14, 2);
+        showToast("❄️ Lava portal frozen over!");
+        hit = true;
+      }
+    }
     if (hit || p.dist > 30) projectiles.splice(i, 1);
+  }
+}
+
+// Demon-seeking laser — re-aims toward the nearest demon every frame, ignores everything
+// else on the battlefield. At most one can exist at a time (enforced where it's fired).
+function updateDemonLasers() {
+  for (let i = demonLasers.length - 1; i >= 0; i--) {
+    const l = demonLasers[i];
+    let target = null, bestDist = Infinity;
+    for (const d of demons) {
+      const dd = Math.abs(d.x - l.x) + Math.abs(d.y - l.y);
+      if (dd < bestDist) { bestDist = dd; target = d; }
+    }
+    if (target) {
+      const ddx = target.x - l.x, ddy = target.y - l.y;
+      const len = Math.sqrt(ddx * ddx + ddy * ddy) || 1;
+      l.dx = ddx / len * 0.35; l.dy = ddy / len * 0.35;
+    }
+    l.x += l.dx; l.y += l.dy; l.dist += Math.abs(l.dx) + Math.abs(l.dy);
+    let hit = false;
+    for (let j = demons.length - 1; j >= 0; j--) {
+      if (Math.abs(l.x - demons[j].x) <= 0.6 && Math.abs(l.y - demons[j].y) <= 0.6) {
+        demons[j].hp -= DEMON_LASER_DAMAGE; // takes 3 hits — DEMON_HP is 20, 7 per hit
+        spawnParticles(demons[j].x, demons[j].y, "#ff2244", 14, 2.5);
+        spawnTextParticle(demons[j].x, demons[j].y - 1, `-${DEMON_LASER_DAMAGE}`, "#ff2244");
+        hit = true;
+        break;
+      }
+    }
+    if (hit || l.dist > 50) demonLasers.splice(i, 1);
   }
 }
 
@@ -2257,6 +3269,9 @@ function updateBosses() {
   }
   for (let i = bosses.length - 1; i >= 0; i--) {
     const b = bosses[i];
+    if (b.frozen > 0) {
+      b.frozen--; // frozen solid — no movement, no attack, but still killable
+    } else {
     b.timer--;
     if (b.timer <= 0) {
       b.timer = b.imgIdx === 4 ? Math.max(8, 20 - level * 2) : Math.max(15, 35 - level * 2);
@@ -2267,6 +3282,7 @@ function updateBosses() {
         const nx = b.x + bdx, ny = b.y + bdy;
         const nt = getTile(nx, ny);
         if (nt === "door") continue;
+        if (nt === "yellow_block" || nt === "miner_block") continue; // keeps bosses out entirely — all three fences now
         b.x = nx; b.y = ny; moved = true; break;
       }
       if (getTile(b.x, b.y) === "🍄") {
@@ -2282,8 +3298,9 @@ function updateBosses() {
       }
       for (let ox = -1; ox <= 1; ox++)
         for (let oy = -1; oy <= 1; oy++) {
-          const t = getTile(b.x + ox, b.y + oy);
-          if (t !== 0 && t !== "lava" && t !== "🔥" && t !== "yellow_block") setTile(b.x + ox, b.y + oy, 0);
+          const tx = b.x + ox, ty = b.y + oy;
+          const t = getTile(tx, ty);
+          if (t !== 0 && t !== "lava" && t !== "🔥" && t !== "yellow_block" && t !== "miner_block" && t !== "powerstation" && t !== "powerstation_sub") setTile(tx, ty, 0);
         }
     }
     if (Math.abs(b.x - player.x) <= 1 && Math.abs(b.y - player.y) <= 1 && player.invincible <= 0) {
@@ -2293,6 +3310,7 @@ function updateBosses() {
       playOuch();
       player.x -= Math.sign(player.x - b.x) * 2;
       player.y -= Math.sign(player.y - b.y) * 2;
+    }
     }
     if (b.hp <= 0) {
       spawnParticles(b.x, b.y, "#ffd700", 30, 3);
@@ -2352,7 +3370,9 @@ function showRainbowAlert() {
 }
 
 function updateDayNight() {
-  dayTime = (dayTime + 1 / DAY_CYCLE) % 1;
+  const next = dayTime + 1 / DAY_CYCLE;
+  if (next >= 1) dayNumber++; // a new day — every power station is usable again
+  dayTime = next % 1;
 }
 
 function getDayNightOverlay() {
@@ -2423,6 +3443,32 @@ function drawBossHealth(b) {
   ctx.fillText(`BOSS ${Math.ceil(b.hp)}/${b.maxHp}`, px + barW / 2, py - 4);
 }
 
+// Shared yellow-flashing fence material — used by both the key-gated fence and Axer's fence
+function drawYellowFenceTile(px, py, pulsing) {
+  if (pulsing) {
+    const pulse = 0.75 + 0.25 * Math.sin(frameCount * 0.1 + px + py);
+    ctx.globalAlpha = pulse;
+    ctx.shadowColor = "#ffee00"; ctx.shadowBlur = 10;
+  }
+  ctx.fillStyle = "#ffd700"; ctx.fillRect(px, py, TILE, TILE);
+  ctx.strokeStyle = "#7a5a00"; ctx.lineWidth = 2;
+  ctx.strokeRect(px + 2, py + 2, TILE - 4, TILE - 4);
+  ctx.shadowBlur = 0; ctx.globalAlpha = 1;
+}
+
+// Miner's fence — blue-flashing material, same behavior but gated on keyCount >= 2
+function drawMinerFenceTile(px, py, pulsing) {
+  if (pulsing) {
+    const pulse = 0.75 + 0.25 * Math.sin(frameCount * 0.1 + px + py);
+    ctx.globalAlpha = pulse;
+    ctx.shadowColor = "#00eeff"; ctx.shadowBlur = 10;
+  }
+  ctx.fillStyle = "#0099ee"; ctx.fillRect(px, py, TILE, TILE);
+  ctx.strokeStyle = "#004a7a"; ctx.lineWidth = 2;
+  ctx.strokeRect(px + 2, py + 2, TILE - 4, TILE - 4);
+  ctx.shadowBlur = 0; ctx.globalAlpha = 1;
+}
+
 function draw() {
   ctx.imageSmoothingEnabled = false;
   let shakeX = 0, shakeY = 0;
@@ -2451,6 +3497,26 @@ function draw() {
   const sx = Math.floor(camera.x / TILE) - 1, sy = Math.floor(camera.y / TILE) - 1;
   const ex = sx + Math.ceil(canvas.width / TILE) + 2, ey = sy + Math.ceil(canvas.height / TILE) + 2;
   const darkness = getDayNightOverlay();
+  const isInSnowBiome = biome(player.x, player.y) === "snow";
+
+  // Aurora trigger/fade state machine — see declaration comment above for the rules.
+  const isNightNow = dayTime > 0.45 && dayTime < 0.95;
+  if (isNightNow && !wasNight) {
+    auroraState = isInSnowBiome ? "active" : "off";
+    auroraFadeLevel = 1;
+  }
+  wasNight = isNightNow;
+  if (auroraState === "active" && !isInSnowBiome) auroraState = "fading";
+  if (auroraState === "fading") auroraFadeLevel = Math.max(0, auroraFadeLevel - 1 / AURORA_FADE_FRAMES);
+  for (const d of auroraDrift) {
+    d.phase += 0.004;
+    d.retarget--;
+    if (d.retarget <= 0) { d.target = 0.6 + Math.random() * 0.7; d.retarget = 90 + Math.floor(Math.random() * 150); }
+    d.ampMod += (d.target - d.ampMod) * 0.015; // smooth ease, never jumps
+    d.freqRetarget--;
+    if (d.freqRetarget <= 0) { d.freqTarget = 0.6 + Math.random() * 0.8; d.freqRetarget = 100 + Math.floor(Math.random() * 200); }
+    d.freqMod += (d.freqTarget - d.freqMod) * 0.01; // slow drift of the wobble's spatial frequency
+  }
 
   ctx.strokeStyle = darkness > 0.5 ? "#0a1a0a" : "#111"; ctx.lineWidth = 0.5;
   for (let gx = sx; gx < ex; gx++) {
@@ -2465,34 +3531,35 @@ function draw() {
   ctx.imageSmoothingEnabled = false;
   ctx.font = TILE + "px serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
   const dirtReady = dirtImg.complete && dirtImg.naturalWidth > 0;
-  const grassReady = grassImg.complete && grassImg.naturalWidth > 0;
-  const grassStompReady = grassStompImg.complete && grassStompImg.naturalWidth > 0;
-  const grassEdgeReady = grassEdgeImg.complete && grassEdgeImg.naturalWidth > 0;
-  tryInitGrassRegrowData();
-  const rockLgAnchors = [], treeLgAnchors = [], barrenLgAnchors = [], cactusLgAnchors = [], fireTiles = [], visibleFlowers = [], houseAnchors = [], castleAnchors = [];
+  for (const gbName in grassGround) tryInitGrassRegrowData(grassGround[gbName]);
+  const rockLgAnchors = [], treeLgAnchors = [], barrenLgAnchors = [], cactusLgAnchors = [], fireTiles = [], visibleFlowers = [], houseAnchors = [], castleAnchors = [], mineAnchors = [], snowTreeAnchors = [], snowManAnchors = [], powerStationAnchors = [];
   for (let y = sy; y < ey; y++) {
     for (let x = sx; x < ex; x++) {
       const t = getTile(x, y);
       const px = x * TILE - camera.x + TILE / 2, py = y * TILE - camera.y + TILE / 2;
-      if (biome(x, y) === "grasslands") {
+      const gb = grassGround[biome(x, y)];
+      if (gb) {
         const gpx = x * TILE - camera.x, gpy = y * TILE - camera.y;
         const gKey = k(x, y);
+        const groundReady = gb.groundImg.complete && gb.groundImg.naturalWidth > 0;
+        const stompReady = gb.stompImg.complete && gb.stompImg.naturalWidth > 0;
+        const edgeReady = gb.edgeImg && gb.edgeImg.complete && gb.edgeImg.naturalWidth > 0;
         const stompedAt = stompedGrassTiles.get(gKey);
         if (stompedAt !== undefined) {
-          const regrowProgress = Math.min(1, (frameCount - stompedAt) / GRASS_REGROW_DURATION);
+          const regrowProgress = Math.min(1, (frameCount - stompedAt) / gb.regrowDuration);
           if (regrowProgress >= 1) {
             stompedGrassTiles.delete(gKey);
-            regrowBlendCache.delete(gKey);
-            if (grassReady) ctx.drawImage(grassImg, gpx, gpy, TILE, TILE);
+            gb.regrowCache.delete(gKey);
+            if (groundReady) ctx.drawImage(gb.groundImg, gpx, gpy, TILE, TILE);
           } else {
-            const blendCanvas = getRegrowingTileCanvas(gKey, regrowProgress);
+            const blendCanvas = getRegrowingTileCanvas(gb, gKey, regrowProgress);
             if (blendCanvas) ctx.drawImage(blendCanvas, gpx, gpy, TILE, TILE);
-            else if (grassStompReady) ctx.drawImage(grassStompImg, gpx, gpy, TILE, TILE);
+            else if (stompReady) ctx.drawImage(gb.stompImg, gpx, gpy, TILE, TILE);
           }
-        } else if (isGrassEdgeTile(x, y) && grassEdgeReady) {
-          ctx.drawImage(grassEdgeImg, gpx, gpy, TILE, TILE);
-        } else if (grassReady) {
-          ctx.drawImage(grassImg, gpx, gpy, TILE, TILE);
+        } else if (isGrassEdgeTile(x, y) && edgeReady) {
+          ctx.drawImage(gb.edgeImg, gpx, gpy, TILE, TILE);
+        } else if (groundReady) {
+          ctx.drawImage(gb.groundImg, gpx, gpy, TILE, TILE);
         }
       } else if (dirtReady) {
         ctx.drawImage(dirtImg, x * TILE - camera.x, y * TILE - camera.y, TILE, TILE);
@@ -2501,21 +3568,20 @@ function draw() {
         const flicker = 0.8 + 0.2 * Math.sin(frameCount * 0.1 + x + y);
         ctx.fillStyle = `rgba(255,${Math.floor(60 * flicker)},0,0.92)`;
         ctx.fillRect(x * TILE - camera.x, y * TILE - camera.y, TILE, TILE);
+      } else if (t === "ice_snow") {
+        // A lava portal frozen solid by ice power — always shows snow.png, regardless of biome
+        const snowImg = grassGround.snow.groundImg;
+        if (snowImg.complete && snowImg.naturalWidth > 0)
+          ctx.drawImage(snowImg, x * TILE - camera.x, y * TILE - camera.y, TILE, TILE);
       } else if (t === "iron") {
         ctx.fillStyle = "#334"; ctx.fillRect(x * TILE - camera.x, y * TILE - camera.y, TILE, TILE);
         ctx.strokeStyle = "#556"; ctx.lineWidth = 1;
         ctx.strokeRect(x * TILE - camera.x + 2, y * TILE - camera.y + 2, TILE - 4, TILE - 4);
       } else if (t === "yellow_block") {
-        const ybx = x * TILE - camera.x, yby = y * TILE - camera.y;
-        if (hasKey) {
-          const pulse = 0.75 + 0.25 * Math.sin(frameCount * 0.1 + x + y);
-          ctx.globalAlpha = pulse;
-          ctx.shadowColor = "#ffee00"; ctx.shadowBlur = 10;
-        }
-        ctx.fillStyle = "#ffd700"; ctx.fillRect(ybx, yby, TILE, TILE);
-        ctx.strokeStyle = "#7a5a00"; ctx.lineWidth = 2;
-        ctx.strokeRect(ybx + 2, yby + 2, TILE - 4, TILE - 4);
-        ctx.shadowBlur = 0; ctx.globalAlpha = 1;
+        const pulsing = hasKey || axerFenceTiles.has(k(x, y));
+        drawYellowFenceTile(x * TILE - camera.x, y * TILE - camera.y, pulsing);
+      } else if (t === "miner_block") {
+        drawMinerFenceTile(x * TILE - camera.x, y * TILE - camera.y, keyCount >= 2);
       } else if (t === "door") {
         ctx.fillStyle = "#5a3010"; ctx.fillRect(x * TILE - camera.x, y * TILE - camera.y, TILE, TILE);
         ctx.fillStyle = "#7a4820";
@@ -2566,6 +3632,22 @@ function draw() {
         castleAnchors.push({x, y});
       } else if (t === "castle_sub") {
         // ground already drawn; 12×12 image rendered in post-pass from anchor
+      } else if (t === "mine") {
+        mineAnchors.push({x, y});
+      } else if (t === "mine_sub") {
+        // ground already drawn; 8×8 image rendered in post-pass from anchor
+      } else if (t === "snow_tree") {
+        snowTreeAnchors.push({x, y});
+      } else if (t === "snow_tree_sub") {
+        // ground already drawn; 4×4 image rendered in post-pass from anchor
+      } else if (t === "snow_man") {
+        snowManAnchors.push({x, y});
+      } else if (t === "snow_man_sub") {
+        // ground already drawn; 3×3 image rendered in post-pass from anchor
+      } else if (t === "powerstation") {
+        powerStationAnchors.push({x, y});
+      } else if (t === "powerstation_sub") {
+        // ground already drawn; 2×4 image rendered in post-pass from anchor
       } else if (typeof t === "string") {
         ctx.fillText(t, px, py);
       }
@@ -2580,6 +3662,9 @@ function draw() {
       if (t === "🌳") treeLgAnchors.push({x, y});
       if (t === "🌲") barrenLgAnchors.push({x, y});
       if (t === "🌵") cactusLgAnchors.push({x, y});
+      if (t === "snow_tree") snowTreeAnchors.push({x, y});
+      if (t === "snow_man") snowManAnchors.push({x, y});
+      if (t === "powerstation") powerStationAnchors.push({x, y});
     }
   for (let y = sy; y < ey; y++)
     for (let x = sx - 3; x < sx; x++) {
@@ -2588,6 +3673,9 @@ function draw() {
       if (t === "🌳") treeLgAnchors.push({x, y});
       if (t === "🌲") barrenLgAnchors.push({x, y});
       if (t === "🌵") cactusLgAnchors.push({x, y});
+      if (t === "snow_tree") snowTreeAnchors.push({x, y});
+      if (t === "snow_man") snowManAnchors.push({x, y});
+      if (t === "powerstation") powerStationAnchors.push({x, y});
     }
   // Catch house anchors just off the left/top viewport edge (bleed in up to 7 tiles — it's 8x8)
   for (let y = sy - 7; y < sy; y++)
@@ -2613,10 +3701,27 @@ function draw() {
     for (let x = sx - 11; x < sx; x++) {
       if (getTile(x, y) === "castle") castleAnchors.push({x, y});
     }
-  // Draw the 12×12 castle above all terrain — solid, blocks movement like a rock
+  // Draw the 12×12 castle above all terrain — solid, blocks movement like a rock. Once the
+  // player has stepped inside the fence, it's castle_with_king.png for the rest of the game.
   for (const {x, y} of castleAnchors) {
-    if (castleImg.complete && castleImg.naturalWidth > 0)
-      ctx.drawImage(castleImg, x * TILE - camera.x, y * TILE - camera.y, TILE * CASTLE_SIZE, TILE * CASTLE_SIZE);
+    const cImg = enteredKeyCastle ? castleWithKingImg : castleImg;
+    if (cImg.complete && cImg.naturalWidth > 0)
+      ctx.drawImage(cImg, x * TILE - camera.x, y * TILE - camera.y, TILE * CASTLE_SIZE, TILE * CASTLE_SIZE);
+  }
+
+  // Catch mine anchors just off the left/top viewport edge (bleed in up to 7 tiles — it's 8x8)
+  for (let y = sy - 7; y < sy; y++)
+    for (let x = sx - 7; x < ex; x++) {
+      if (getTile(x, y) === "mine") mineAnchors.push({x, y});
+    }
+  for (let y = sy; y < ey; y++)
+    for (let x = sx - 7; x < sx; x++) {
+      if (getTile(x, y) === "mine") mineAnchors.push({x, y});
+    }
+  // Draw the 8×8 mine structure above all terrain — solid, blocks movement like a rock
+  for (const {x, y} of mineAnchors) {
+    if (mineImg.complete && mineImg.naturalWidth > 0)
+      ctx.drawImage(mineImg, x * TILE - camera.x, y * TILE - camera.y, TILE * MINE_SIZE, TILE * MINE_SIZE);
   }
 
   // Draw 4×4 rock boulders above all terrain
@@ -2642,6 +3747,58 @@ function draw() {
     const cImg = cactusImgs[((x * 7 + y * 31) >>> 0) % 2];
     if (cImg.complete && cImg.naturalWidth > 0)
       ctx.drawImage(cImg, x * TILE - camera.x, y * TILE - camera.y, TILE * 4, TILE * 4);
+  }
+  // Draw 4×4 snow trees above all terrain
+  for (const {x, y} of snowTreeAnchors) {
+    if (snowTreeImg.complete && snowTreeImg.naturalWidth > 0)
+      ctx.drawImage(snowTreeImg, x * TILE - camera.x, y * TILE - camera.y, TILE * 4, TILE * 4);
+  }
+  // Draw 3×3 (rendered at 3x natural size) snowmen above all terrain — some face left, some right
+  for (const {x, y} of snowManAnchors) {
+    if (!(snowManImg.complete && snowManImg.naturalWidth > 0)) continue;
+    const smSize = TILE * 3;
+    const smx = x * TILE - camera.x, smy = y * TILE - camera.y;
+    const faceLeft = ((x * 13 + y * 7) >>> 0) % 2 === 0;
+    if (faceLeft) {
+      ctx.save();
+      ctx.translate(smx + smSize, smy);
+      ctx.scale(-1, 1);
+      ctx.drawImage(snowManImg, 0, 0, smSize, smSize);
+      ctx.restore();
+    } else {
+      ctx.drawImage(snowManImg, smx, smy, smSize, smSize);
+    }
+  }
+
+  // Power stations (2 wide x 4 tall). Active ones strobe a blue glow; drained ones sit dim
+  // and grey until the next day.
+  if (powerStationImg.complete && powerStationImg.naturalWidth > 0) {
+    for (const {x, y} of powerStationAnchors) {
+      const psx = x * TILE - camera.x, psy = y * TILE - camera.y;
+      ctx.save();
+      if (isPowerStationActive(x, y)) {
+        ctx.drawImage(powerStationImg, psx, psy, TILE * 2, TILE * 4);
+        // Soft, wide glow centered on the little light at the top of the sprite (the bulb
+        // sits around pixel 31,14 of the 64x128 image) — a radial gradient that fades all
+        // the way to transparent, so there's no hard edge, pulsing in size and brightness.
+        const strobe = 0.5 + 0.5 * Math.sin(frameCount * 0.15);
+        const scale = (TILE * 2) / 64;
+        const lx = psx + 31.5 * scale, ly = psy + 14 * scale;
+        const radius = TILE * (0.9 + strobe * 0.7);
+        const glow = ctx.createRadialGradient(lx, ly, 0, lx, ly, radius);
+        glow.addColorStop(0,    `rgba(140, 210, 255, ${0.55 + strobe * 0.35})`);
+        glow.addColorStop(0.25, `rgba(70, 160, 255, ${0.30 + strobe * 0.25})`);
+        glow.addColorStop(0.6,  `rgba(40, 110, 255, ${0.10 + strobe * 0.08})`);
+        glow.addColorStop(1,    "rgba(40, 110, 255, 0)");
+        ctx.globalCompositeOperation = "lighter";
+        ctx.fillStyle = glow;
+        ctx.fillRect(lx - radius, ly - radius, radius * 2, radius * 2);
+      } else {
+        ctx.filter = "grayscale(0.8) brightness(0.6)";
+        ctx.drawImage(powerStationImg, psx, psy, TILE * 2, TILE * 4);
+      }
+      ctx.restore();
+    }
   }
 
   // Corrupted tile inversions — every tile a Corrupted Heart's minions (or corrupted regular
@@ -2681,32 +3838,60 @@ function draw() {
 
   // Position flower GIF pool over visible flowers — the 7-frame animation plays only while
   // the player is within 8 tiles; otherwise a frozen first-frame snapshot is shown instead.
-  flowerGifPool.forEach((el, i) => {
-    if (i < visibleFlowers.length) {
-      const f = visibleFlowers[i];
-      const near = (Math.abs(f.x - player.x) + Math.abs(f.y - player.y)) <= 8;
-      const mode = near ? "near" : "far";
-      const key = f.x + "," + f.y + ":" + f.type;
-      if (el.dataset.key !== key || el.dataset.mode !== mode) {
-        el.dataset.key = key;
-        el.dataset.mode = mode;
-        el.src = near ? flowerGifSrcs[f.type] : (flowerStaticSrcs[f.type] || flowerGifSrcs[f.type]);
+  {
+    const visibleFlowerKeys = new Set(visibleFlowers.map(f => f.x + "," + f.y));
+    // Release pool elements whose flower scrolled out of view this frame
+    for (const [fkey, el] of flowerElementMap) {
+      if (!visibleFlowerKeys.has(fkey)) {
+        el.style.display = 'none';
+        flowerElementMap.delete(fkey);
+      }
+    }
+    const usedEls = new Set(flowerElementMap.values());
+    for (const f of visibleFlowers) {
+      const fkey = f.x + "," + f.y;
+      let el = flowerElementMap.get(fkey);
+      let justAssigned = false;
+      if (!el) {
+        el = flowerGifPool.find(e => !usedEls.has(e));
+        if (!el) continue; // pool exhausted (extremely unlikely at 60)
+        usedEls.add(el);
+        flowerElementMap.set(fkey, el);
+        justAssigned = true;
+        // Always paint a newly-assigned element with the static snapshot first — it's a
+        // pre-decoded data URL so it appears essentially instantly, whereas jumping straight
+        // to the animated gif forces a fresh decode on this <img> and leaves it blank for a
+        // beat. That decode gap was the remaining cause of flowers "popping in late" even
+        // after pool-slot churn was fixed. Deliberately skip the near/far check below for
+        // this first frame so the animated upgrade (itself a fresh decode) doesn't clobber
+        // the static src before it's had a chance to paint.
+        el.src = flowerStaticSrcs[f.type] || flowerGifSrcs[f.type];
+        el.dataset.mode = "far";
+      }
+      if (!justAssigned) {
+        const near = (Math.abs(f.x - player.x) + Math.abs(f.y - player.y)) <= 8;
+        const mode = near ? "near" : "far";
+        if (el.dataset.mode !== mode) {
+          el.dataset.mode = mode;
+          el.src = near ? flowerGifSrcs[f.type] : (flowerStaticSrcs[f.type] || flowerGifSrcs[f.type]);
+        }
       }
       el.style.display = 'block';
       el.style.left = Math.round(f.x * TILE - camera.x) + 'px';
       el.style.top = Math.round(f.y * TILE - camera.y) + 'px';
       el.style.width = TILE + 'px';
       el.style.height = TILE + 'px';
-    } else {
-      el.style.display = 'none';
     }
-  });
+  }
 
-  // Compass arrow — points at the axer until the key is earned, then switches to point at
-  // the new key-gated fence instead.
+  // Compass arrow — points at the axer until the first key is earned, then the key-gated
+  // fence, then (once the King's monster is defeated) the miner's gate.
   if (showAxerArrow) {
     let targetX = null, targetY = null;
-    if (keyFence) {
+    if (minerCompound) {
+      targetX = minerCompound.x + minerCompound.size / 2;
+      targetY = minerCompound.y + minerCompound.size / 2;
+    } else if (keyFence) {
       targetX = keyFence.x + keyFence.size / 2;
       targetY = keyFence.y + keyFence.size / 2;
     } else if (fenceCompounds.length > 0) {
@@ -2893,6 +4078,21 @@ function draw() {
     }
   }
 
+  // Miner — wanders harmlessly inside his fenced gate, once it's spawned
+  if (minerCompound) {
+    const m = minerCompound.miner;
+    const mSize = TILE * 2.85;
+    const mpx = m.x * TILE + TILE/2 - camera.x - mSize/2;
+    const mpy = m.y * TILE + TILE/2 - camera.y - mSize/2;
+    if (minerImg.complete && minerImg.naturalWidth > 0) {
+      ctx.drawImage(minerImg, mpx, mpy, mSize, mSize);
+    } else {
+      ctx.font = mSize + "px serif";
+      ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.fillText("⛏️", m.x * TILE + TILE/2 - camera.x, m.y * TILE + TILE/2 - camera.y);
+    }
+  }
+
   // Corrupted minions — spawned by the Corrupted Heart, die in one hit.
   // Each is the corrupted twin of a boss, rendered at that same boss's size.
   for (const m of corruptedMinions) {
@@ -2956,13 +4156,71 @@ function draw() {
     } else {
       ctx.fillText(e.emoji, e.x * TILE + TILE / 2 - camera.x, e.y * TILE + TILE / 2 - camera.y);
     }
+    if (e.frozen > 0) {
+      ctx.fillStyle = "rgba(120,200,255,0.4)";
+      ctx.fillRect(e.x * TILE - camera.x, e.y * TILE - camera.y, TILE, TILE);
+    }
   }
   ctx.filter = "none";
 
-  // Projectiles
-  ctx.font = TILE * 0.7 + "px serif";
+  // Living snowmen — hop as they move, icy glow, blink during their last 5 seconds
+  for (const s of livingSnowmen) {
+    if (!(snowManImg.complete && snowManImg.naturalWidth > 0)) break;
+    if (s.life < 300 && Math.floor(s.life / 8) % 2 === 0) continue;
+    const smSize = TILE * 3;
+    const hopY = Math.sin((1 - s.hop / SNOWMAN_STEP) * Math.PI) * TILE * 0.5 * (s.hop > 0 ? 1 : 0);
+    const smx = (s.x - 1) * TILE - camera.x, smy = (s.y - 1) * TILE - camera.y - hopY;
+    ctx.save();
+    ctx.shadowColor = "#66ccff"; ctx.shadowBlur = 14;
+    if (s.faceLeft) {
+      ctx.translate(smx + smSize, smy); ctx.scale(-1, 1);
+      ctx.drawImage(snowManImg, 0, 0, smSize, smSize);
+    } else {
+      ctx.drawImage(snowManImg, smx, smy, smSize, smSize);
+    }
+    ctx.restore();
+  }
+
+  // Projectiles — lightning (equipped-power icon) and ice (spinning, with a blue glow)
   for (const p of projectiles) {
-    ctx.fillText("⚡", p.x * TILE + TILE / 2 - camera.x, p.y * TILE + TILE / 2 - camera.y);
+    const ppx = p.x * TILE + TILE / 2 - camera.x, ppy = p.y * TILE + TILE / 2 - camera.y;
+    if (p.type === "ice") {
+      const size = TILE * 0.9;
+      ctx.save();
+      ctx.translate(ppx, ppy);
+      ctx.rotate((p.spin || 0) * Math.PI / 180);
+      ctx.shadowColor = "#66ccff"; ctx.shadowBlur = 10;
+      if (icePowerImg.complete && icePowerImg.naturalWidth > 0) {
+        ctx.drawImage(icePowerImg, -size / 2, -size / 2, size, size);
+      } else {
+        ctx.font = size + "px serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+        ctx.fillText("❄️", 0, 0);
+      }
+      ctx.restore();
+    } else {
+      const size = TILE * 0.7;
+      if (lightningPowerImg.complete && lightningPowerImg.naturalWidth > 0) {
+        ctx.drawImage(lightningPowerImg, ppx - size / 2, ppy - size / 2, size, size);
+      } else {
+        ctx.font = size + "px serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+        ctx.fillText("⚡", ppx, ppy);
+      }
+    }
+  }
+
+  // Demon-seeking laser
+  for (const l of demonLasers) {
+    const lpx = l.x * TILE + TILE / 2 - camera.x, lpy = l.y * TILE + TILE / 2 - camera.y;
+    const size = TILE * 0.8;
+    ctx.save();
+    ctx.shadowColor = "#ff2244"; ctx.shadowBlur = 12;
+    if (demonLaserPowerImg.complete && demonLaserPowerImg.naturalWidth > 0) {
+      ctx.drawImage(demonLaserPowerImg, lpx - size / 2, lpy - size / 2, size, size);
+    } else {
+      ctx.font = size + "px serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.fillText("🔺", lpx, lpy);
+    }
+    ctx.restore();
   }
 
   // Fireballs
@@ -3033,6 +4291,10 @@ function draw() {
       ctx.fillText("👹", b.x * TILE + TILE / 2 - camera.x, b.y * TILE + TILE / 2 - camera.y);
     }
     ctx.restore();
+    if (b.frozen > 0) {
+      ctx.fillStyle = "rgba(120,200,255,0.35)";
+      ctx.fillRect(bx3, by3, bossW, bossH);
+    }
     drawBossHealth(b);
   }
 
@@ -3159,6 +4421,156 @@ function draw() {
       }
       ctx.globalAlpha = 1;
     }
+
+    // Northern lights — neon green curtains confined to the top of the screen so they don't
+    // overwhelm the view, and fading smoothly into the sky rather than being hard-clipped.
+    // Only triggers if the player was in the snow biome the instant night began; leaving snow
+    // afterward fades it out for good (auroraFadeLevel), it won't revive on returning. Each
+    // ribbon has two wavy edges (rather than a flat top) so it reads as a flowing curtain.
+    // The whole layer is rendered at a tiny resolution and scaled back up with smoothing off,
+    // producing a big, bulky pixelated look instead of smooth gradients.
+    if (darkness > 0.3 && auroraState !== "off" && auroraFadeLevel > 0) {
+      const auroraStrength = Math.min(1, (darkness - 0.3) / 0.225) * auroraFadeLevel;
+      const layerH = AURORA_MAX_HEIGHT + 40; // extra room below the cap for the fade to resolve in
+      const pw = Math.max(1, Math.ceil(canvas.width / AURORA_PIXEL_BLOCK));
+      const ph = Math.max(1, Math.ceil(layerH / AURORA_PIXEL_BLOCK));
+      if (!auroraPixelCanvas) {
+        auroraPixelCanvas = document.createElement('canvas');
+        auroraPixelCtx = auroraPixelCanvas.getContext('2d');
+      }
+      if (auroraPixelCanvas.width !== pw || auroraPixelCanvas.height !== ph) {
+        auroraPixelCanvas.width = pw; auroraPixelCanvas.height = ph;
+      }
+      const actx = auroraPixelCtx;
+      actx.setTransform(1, 0, 0, 1, 0, 0);
+      actx.clearRect(0, 0, pw, ph);
+      actx.scale(1 / AURORA_PIXEL_BLOCK, 1 / AURORA_PIXEL_BLOCK); // draw in full-res units, land on the small grid
+      actx.globalCompositeOperation = "lighter";
+      for (let band = 0; band < AURORA_BAND_COUNT; band++) {
+        const d = auroraDrift[band];
+        const hue = 118 + band * 7; // tight neon-green range, not a rainbow
+        const baseY = AURORA_MAX_HEIGHT * (0.05 + band * 0.14);
+        const thickness = AURORA_MAX_HEIGHT * 0.3;
+        const amp = (24 + band * 9) * d.ampMod; // slow random-walk modulation, not fixed
+        const speed = 0.005 + band * 0.0025;
+        const freq = d.freqMod; // slow random-walk of the wobble's spatial frequency too
+        // Three layered wobble frequencies (broad sway + mid ripple + fine shimmer) instead
+        // of two, plus the drifting phase, for a much less uniform/periodic curtain.
+        const wobble = (sxp, edgeAmp) =>
+          Math.sin(sxp * 0.005 * freq + frameCount * speed + band * 1.7 + d.phase) * edgeAmp
+          + Math.sin(sxp * 0.0022 * freq - frameCount * speed * 0.5 + band + d.phase * 0.5) * edgeAmp * 0.6
+          + Math.sin(sxp * 0.014 * freq + frameCount * speed * 1.9 - d.phase) * edgeAmp * 0.25;
+        actx.beginPath();
+        for (let sxp = 0; sxp <= canvas.width; sxp += 14) {
+          const yy = baseY + wobble(sxp, amp);
+          if (sxp === 0) actx.moveTo(sxp, yy); else actx.lineTo(sxp, yy);
+        }
+        for (let sxp = canvas.width; sxp >= 0; sxp -= 14) {
+          const yy = baseY + thickness + wobble(sxp, amp * 0.85);
+          actx.lineTo(sxp, yy);
+        }
+        actx.closePath();
+        const grad = actx.createLinearGradient(0, baseY, 0, baseY + thickness);
+        grad.addColorStop(0, `hsla(${hue},100%,55%,0)`);
+        grad.addColorStop(0.4, `hsla(${hue},100%,55%,${0.17 * auroraStrength * d.ampMod})`);
+        grad.addColorStop(1, `hsla(${hue},100%,55%,0)`);
+        actx.fillStyle = grad;
+        actx.fill();
+
+        // A glowing line along the ribbon's bottom edge that breathes — fades in and out
+        // rhythmically rather than holding a constant brightness.
+        const strokePulse = 0.35 + 0.65 * (0.5 + 0.5 * Math.sin(frameCount * 0.035 + band * 1.9 + d.phase));
+        actx.beginPath();
+        for (let sxp = 0; sxp <= canvas.width; sxp += 10) {
+          const yy = baseY + thickness + wobble(sxp, amp * 0.85);
+          if (sxp === 0) actx.moveTo(sxp, yy); else actx.lineTo(sxp, yy);
+        }
+        actx.strokeStyle = `hsla(${hue},100%,72%,${0.6 * auroraStrength * d.ampMod * strokePulse})`;
+        actx.lineWidth = 3;
+        actx.stroke();
+      }
+      // Fade smoothly into the sky instead of a hard cutoff at the bottom of the layer
+      actx.globalCompositeOperation = "destination-in";
+      const fadeGrad = actx.createLinearGradient(0, 0, 0, layerH);
+      fadeGrad.addColorStop(0, "rgba(255,255,255,1)");
+      fadeGrad.addColorStop(0.6, "rgba(255,255,255,1)");
+      fadeGrad.addColorStop(1, "rgba(255,255,255,0)");
+      actx.fillStyle = fadeGrad;
+      actx.fillRect(0, 0, canvas.width, layerH);
+
+      ctx.save();
+      ctx.globalCompositeOperation = "lighter";
+      ctx.imageSmoothingEnabled = false; // nearest-neighbor upscale = big, bulky pixelation
+      ctx.drawImage(auroraPixelCanvas, 0, 0, pw, ph, 0, 0, canvas.width, layerH);
+      ctx.restore();
+    }
+
+    // Sunrise light beams — warm golden rays streaking left to right across the whole screen
+    // as the sun comes up. Several beams, staggered so they follow one another rather than
+    // all sweeping at once, each fading in and out (sin curve) over its own pass. Same small-
+    // canvas-then-upscale trick as the aurora gives it the same bulky pixelated look.
+    if (dayTime >= SUNRISE_START) {
+      const sunriseProgress = (dayTime - SUNRISE_START) / (SUNRISE_END - SUNRISE_START);
+      const sunriseIntensity = Math.sin(Math.min(1, Math.max(0, sunriseProgress)) * Math.PI);
+      if (sunriseIntensity > 0.01) {
+        const pw2 = Math.max(1, Math.ceil(canvas.width / AURORA_PIXEL_BLOCK));
+        const ph2 = Math.max(1, Math.ceil(canvas.height / AURORA_PIXEL_BLOCK));
+        if (!sunriseBeamCanvas) {
+          sunriseBeamCanvas = document.createElement('canvas');
+          sunriseBeamCtx = sunriseBeamCanvas.getContext('2d');
+        }
+        if (sunriseBeamCanvas.width !== pw2 || sunriseBeamCanvas.height !== ph2) {
+          sunriseBeamCanvas.width = pw2; sunriseBeamCanvas.height = ph2;
+        }
+        const bctx = sunriseBeamCtx;
+        bctx.setTransform(1, 0, 0, 1, 0, 0);
+        bctx.clearRect(0, 0, pw2, ph2);
+        bctx.scale(1 / AURORA_PIXEL_BLOCK, 1 / AURORA_PIXEL_BLOCK);
+        bctx.globalCompositeOperation = "lighter";
+        const beamWidth = 420;
+        for (let bi = 0; bi < SUNRISE_BEAM_COUNT; bi++) {
+          const windowStart = 0;
+          const windowLen = 0.95; // sweep across nearly the whole dawn window
+          const localT = (sunriseProgress - windowStart) / windowLen;
+          if (localT < 0 || localT > 1) continue;
+          const beamAlpha = Math.sin(localT * Math.PI) * sunriseIntensity;
+          if (beamAlpha <= 0.01) continue;
+          const beamCenterX = -beamWidth * 2 + (canvas.width + beamWidth * 4) * localT;
+          bctx.save();
+          bctx.translate(beamCenterX, canvas.height / 2);
+          bctx.rotate(-0.25); // slight diagonal tilt, like a true sunbeam
+          const grad = bctx.createLinearGradient(-beamWidth / 2, 0, beamWidth / 2, 0);
+          grad.addColorStop(0, "rgba(255,200,100,0)");
+          grad.addColorStop(0.5, `rgba(255,214,130,${0.38 * beamAlpha})`);
+          grad.addColorStop(1, "rgba(255,200,100,0)");
+          bctx.fillStyle = grad;
+          bctx.fillRect(-beamWidth / 2, -canvas.height, beamWidth, canvas.height * 2);
+          bctx.restore();
+        }
+        ctx.save();
+        ctx.globalCompositeOperation = "lighter";
+        ctx.imageSmoothingEnabled = false; // same bulky, nearest-neighbor pixelation as the aurora
+        ctx.drawImage(sunriseBeamCanvas, 0, 0, pw2, ph2, 0, 0, canvas.width, canvas.height);
+        ctx.restore();
+      }
+    }
+  }
+
+  // Falling snow — while the player is standing in the snow biome
+  if (isInSnowBiome) {
+    ctx.fillStyle = "#ffffff";
+    for (const f of snowflakes) {
+      f.y += f.speed / canvas.height;
+      f.x += f.drift / canvas.width + Math.sin(frameCount * 0.02 + f.x * 10) * 0.0006;
+      if (f.y > 1) { f.y = -0.02; f.x = Math.random(); }
+      if (f.x > 1) f.x -= 1;
+      if (f.x < 0) f.x += 1;
+      ctx.globalAlpha = 0.8;
+      ctx.beginPath();
+      ctx.arc(f.x * canvas.width, f.y * canvas.height, f.size, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
   }
 
   // HUD — only touch DOM when values actually change
@@ -3172,6 +4584,13 @@ function draw() {
   if (level !== _hudLevel)  { _hudLevel = level;   hudLevelVal.textContent = level; }
   const best = getBestScore();
   if (best  !== _hudBest)   { _hudBest  = best;    hudBestVal.textContent  = best; }
+  // GPS — the player's live tile coordinates. +X is east, +Y is north. The map code's own
+  // y grows southward, so it's flipped here for display: GPS Y = -player.y (code y = -GPS Y).
+  const gpsY = -player.y || 0; // "|| 0" so the start tile reads 0, not -0
+  const gpsText = `📍 GPS X ${player.x}, Y ${gpsY}`;
+  if (gpsText !== _hudGpsText) { _hudGpsText = gpsText; hudGpsVal.textContent = gpsText; }
+  const playText = formatPlayTime(getPlayTimeSeconds());
+  if (playText !== _hudPlayTimeText) { _hudPlayTimeText = playText; hudPlayTimeVal.textContent = playText; }
   const sec = Math.ceil(bossTimer / 60);
   const newBossText = peacefulMode ? "🕊" : `${Math.floor(sec/60)}:${(sec%60).toString().padStart(2,"0")}`;
   if (newBossText !== _hudBossTimerText) { _hudBossTimerText = newBossText; hudBossTimerVal.textContent = newBossText; }
@@ -3581,7 +5000,7 @@ function updateAliens() {
     for (const [ndx, ndy] of [[dx, dy],[dx, 0],[0, dy]]) {
       const nx = a.x + ndx, ny = a.y + ndy;
       const tile = getTile(nx, ny);
-      if (tile === "iron" || tile === "door" || tile === "yellow_block") continue;
+      if (tile === "iron" || tile === "door" || tile === "yellow_block" || tile === "miner_block" || tile === "powerstation" || tile === "powerstation_sub") continue;
       if (tile !== 0 && tile !== "lava" && tile !== "🔥" && tile !== "🍄") setTile(nx, ny, 0);
       a.x = nx; a.y = ny; break;
     }
@@ -3667,6 +5086,7 @@ let miniRaf = null;
 let miniKeys = {};
 
 const miniGame = {
+  levelType: "default", // "default" | "castle"
   bgImg: null, bgPixels: null, bgW: 500, bgH: 600,
   bgVisualImg: null,
   px: 0, py: 0, pvx: 0, pvy: 0, pW: 40, pH: 40, onGround: false,
@@ -3674,7 +5094,34 @@ const miniGame = {
   bx: 0, by: 0, bvx: 1.5, bW: 48, bH: 48, badImg: null, bFloor: 0,
   b2x: 0, b2y: 0, b2vx: 1.5, b2vy: 0, b2W: 48, b2H: 48, bad2Img: null, b2onGround: false, b2found: false,
   goalX: 0, goalY: 0, goalW: 32, goalH: 32,
+  // Castle minigame only — the one blue marker is both spawn and (once the bad guy is
+  // dead) the exit door; the bad guy runs a jump/zip/stun state machine instead of a patrol.
+  doorX: 0, doorY: 0, doorW: 40, doorH: 40,
+  bgVisualEndImg: null, canExit: false,
+  cbState: "jump", cbJumpsDone: 0, cbAirborne: false, cbvy: 0, cbWallHits: 0, cbStunTimer: 0,
+  cbHits: 0, cbPauseTimer: 0, cbFlash: false, cbMsg: "", cbMsgTimer: 0, cbFlatTimer: 0,
+  // Mine minigame only — boulders rain from the red strip at the top of the collision map;
+  // the cyan exit opens once all of them have fallen and crumbled.
+  boulderImg: null, boulders: [], bouldersSpawned: 0, boulderTimer: 0,
+  redMinX: 0, redMaxX: 499, redTopY: 0,
+  exitX: 0, exitY: 0, exitW: 0, exitH: 0,
+  // Mine guard — badguy.png, spawns in the exit gate and patrols the right half of the floor
+  guardImg: null, gx: 0, gy: 0, gvx: 0, // gvx set when the level loads
 };
+const MINE_BOULDER_COUNT = 10;
+const MINE_BOULDER_INTERVAL = 60; // frames — one boulder per second
+const MINE_BOULDER_SIZE = 32;
+const MINE_BOULDER_REST = 90;     // frames a boulder must sit still (still deadly) before it crumbles
+const MINE_BOULDER_MAX_LIFE = 600; // 10s hard cap — one rolling back and forth forever still crumbles
+const MINE_BOULDER_BOUNCE = 0.22;  // restitution — heavy rocks: a small thud-hop, not a rubber ball
+const MINE_BOULDER_IMPACT_DAMP = 0.75;  // energy kept after a hard hit
+const MINE_BOULDER_ROLL_FRICTION = 0.985; // per-frame tangent damping while touching ground
+const MINE_PLAYER_SIZE = 20;       // half the usual 40px mini-game robot
+const MINE_JUMP_SCALE = Math.SQRT1_2; // jump height scales with speed², so 1/√2 speed = half height
+const MINE_GUARD_SIZE = 32;        // badguy.png drawn smaller than the usual 48 so the half-height jump clears him
+const MINE_GUARD_SPEED = 1.2;
+// 16 sample points around the boulder's rim, used for pixel collision against the green map
+const MINE_RIM = Array.from({ length: 16 }, (_, i) => [Math.cos(i * Math.PI / 8), Math.sin(i * Math.PI / 8)]);
 
 function miniColorAt(x, y) {
   if (!miniGame.bgPixels) return null;
@@ -3692,40 +5139,89 @@ function miniIsGround(x, y) {
   return miniColorMatch(miniColorAt(x, y), 0, 255, 0);
 }
 
-function openMiniGame() {
+function openMiniGame(levelType) {
   if (miniActive) return;
   miniActive = true;
   if (!paused) { paused = true; document.getElementById("bgMusic").pause(); }
+  const miniMusic = document.getElementById("miniGameMusic");
+  miniMusic.currentTime = 0; miniMusic.play().catch(() => {});
   document.getElementById("miniGameOverlay").style.display = "flex";
   miniKeys = {};
   const mg = miniGame;
+  mg.levelType = levelType || "default";
+  const isCastle = mg.levelType === "castle";
+  const isMine = mg.levelType === "mine";
+  document.getElementById("miniGameInstructions").textContent = isCastle
+    ? "🎮 CASTLE MINI GAME — Stomp the bad guy while he's stunned, 3 hits to win!"
+    : isMine
+    ? "⛏️ MINE MINI GAME — Dodge the boulders and the guard, reach the exit!"
+    : "🎮 MINI GAME — Reach the cyan block! Avoid the bad guy!";
+  // Reset per-session state — this object is reused across sessions and level types
+  mg.b2found = false;
+  mg.canExit = false;
+  mg.cbState = "jump"; mg.cbJumpsDone = 0; mg.cbAirborne = false; mg.cbvy = 0; mg.cbWallHits = 0;
+  mg.cbStunTimer = 0; mg.cbHits = 0; mg.cbPauseTimer = 0; mg.cbFlash = false;
+  mg.cbMsg = ""; mg.cbMsgTimer = 0; mg.cbFlatTimer = 0;
+  mg.boulders = []; mg.bouldersSpawned = 0; mg.boulderTimer = MINE_BOULDER_INTERVAL; mg.atExit = false;
+  mg.pW = mg.pH = isMine ? MINE_PLAYER_SIZE : 40; // must be set before the spawn scan below
+  if (isMine) mg.cbState = "dead"; // no bad guy in the mine — "dead" skips his AI, hits and drawing
   const mc = document.getElementById("miniCanvas");
   const mctx = mc.getContext("2d");
 
-  // Preload all four images, start loop only when all are ready
+  // Preload every image this level needs, start the loop only once they've all arrived
   let loaded = 0;
-  const total = 5;
+  const total = isCastle ? 4 : 5;
   function onLoad() {
     loaded++;
     if (loaded < total) return;
-    // All loaded — scan background for color markers
+    // All loaded — scan the collision map for color markers
     const off = document.createElement("canvas");
     off.width = mg.bgW; off.height = mg.bgH;
     const octx = off.getContext("2d");
     octx.drawImage(mg.bgImg, 0, 0, mg.bgW, mg.bgH);
     mg.bgPixels = octx.getImageData(0, 0, mg.bgW, mg.bgH);
     let spawnFound = false, goalFound = false, enemyFound = false, enemy2Found = false;
-    for (let y = 0; y < mg.bgH && !(spawnFound && goalFound && enemyFound && enemy2Found); y++) {
+    const needed = isCastle ? () => spawnFound && enemyFound
+                 : isMine   ? () => spawnFound
+                 :            () => spawnFound && goalFound && enemyFound && enemy2Found;
+    if (isMine) {
+      // Full-map scan for the red boulder strip and the cyan exit's bounding boxes — the
+      // exit uses its whole painted rectangle, so standing anywhere in the doorway counts.
+      let rMinX = Infinity, rMaxX = -1, rMinY = Infinity;
+      let cMinX = Infinity, cMaxX = -1, cMinY = Infinity, cMaxY = -1;
+      for (let y = 0; y < mg.bgH; y++) {
+        for (let x = 0; x < mg.bgW; x++) {
+          const c = miniColorAt(x, y);
+          if (miniColorMatch(c, 255, 0, 0)) {
+            rMinX = Math.min(rMinX, x); rMaxX = Math.max(rMaxX, x); rMinY = Math.min(rMinY, y);
+          } else if (miniColorMatch(c, 0, 255, 255)) {
+            cMinX = Math.min(cMinX, x); cMaxX = Math.max(cMaxX, x);
+            cMinY = Math.min(cMinY, y); cMaxY = Math.max(cMaxY, y);
+          }
+        }
+      }
+      if (rMaxX >= 0) { mg.redMinX = rMinX; mg.redMaxX = rMaxX; mg.redTopY = rMinY; }
+      if (cMaxX >= 0) { mg.exitX = cMinX; mg.exitY = cMinY; mg.exitW = cMaxX - cMinX + 1; mg.exitH = cMaxY - cMinY + 1; }
+      // Guard starts standing in the exit gate, feet on the gate's bottom edge, heading left
+      mg.gx = Math.min(mg.bgW - MINE_GUARD_SIZE, mg.exitX + mg.exitW / 2 - MINE_GUARD_SIZE / 2);
+      mg.gy = mg.exitY + mg.exitH - MINE_GUARD_SIZE;
+      mg.gvx = -MINE_GUARD_SPEED;
+    }
+    for (let y = 0; y < mg.bgH && !needed(); y++) {
       for (let x = 0; x < mg.bgW; x++) {
         const c = miniColorAt(x, y);
-        if (!spawnFound && miniColorMatch(c, 0, 0, 255))   { mg.px = x - mg.pW/2; mg.py = y - mg.pH; spawnFound = true; }
-        if (!goalFound  && miniColorMatch(c, 0, 255, 255)) { mg.goalX = x - mg.goalW/2; mg.goalY = y - mg.goalH; goalFound = true; }
+        if (!spawnFound && miniColorMatch(c, 0, 0, 255)) {
+          mg.px = x - mg.pW/2; mg.py = y - mg.pH; spawnFound = true;
+          if (isCastle) { mg.doorX = x - mg.doorW/2; mg.doorY = y - mg.doorH; }
+        }
+        if (isMine) continue; // only the blue spawn matters here — the rest was scanned above
+        if (!isCastle && !goalFound && miniColorMatch(c, 0, 255, 255)) { mg.goalX = x - mg.goalW/2; mg.goalY = y - mg.goalH; goalFound = true; }
         if (!enemyFound && miniColorMatch(c, 255, 0, 0)) {
           let dropY = y;
           while (dropY < mg.bgH && !miniColorMatch(miniColorAt(x, dropY), 0, 255, 0)) dropY++;
           mg.bx = x - mg.bW/2; mg.by = dropY - mg.bH; enemyFound = true;
         }
-        if (!enemy2Found && miniColorMatch(c, 255, 255, 0)) {
+        if (!isCastle && !enemy2Found && miniColorMatch(c, 255, 255, 0)) {
           // b2 starts at yellow marker, falls with gravity — no snap needed
           mg.b2x = x - mg.b2W/2; mg.b2y = y - mg.b2H;
           mg.b2vy = 0; mg.b2found = true; enemy2Found = true;
@@ -3739,23 +5235,38 @@ function openMiniGame() {
 
   mg.bgImg = new Image();
   mg.bgImg.onload = onLoad;
-  mg.bgImg.src = 'png/minigamebg.png';
+  mg.bgImg.src = isCastle ? 'png/minigame_castle_bg.png' : isMine ? 'png/mine_minigame_bg.png' : 'png/minigamebg.png';
 
   mg.playerImg = new Image();
   mg.playerImg.onload = onLoad;
   mg.playerImg.src = 'png/bossfavicon.png';
 
-  mg.badImg = new Image();
-  mg.badImg.onload = onLoad;
-  mg.badImg.src = 'png/badguy.png';
-
-  mg.bad2Img = new Image();
-  mg.bad2Img.onload = onLoad;
-  mg.bad2Img.src = 'png/badguy2.png';
+  if (!isMine) {
+    mg.badImg = new Image();
+    mg.badImg.onload = onLoad;
+    mg.badImg.src = 'png/castle_badguy.png'; // same sprite and behavior in both mini-games now
+  }
 
   mg.bgVisualImg = new Image();
   mg.bgVisualImg.onload = onLoad;
-  mg.bgVisualImg.src = 'png/minigamebg_visual.png';
+  mg.bgVisualImg.src = isCastle ? 'png/minigame_castle_visuals.png' : isMine ? 'png/mine_minigame_visuals.png' : 'png/minigamebg_visual.png';
+
+  if (isMine) {
+    mg.boulderImg = new Image();
+    mg.boulderImg.onload = onLoad;
+    mg.boulderImg.src = 'png/boulder.png';
+    mg.guardImg = new Image();
+    mg.guardImg.onload = onLoad;
+    mg.guardImg.src = 'png/badguy.png';
+  } else if (isCastle) {
+    mg.bgVisualEndImg = new Image();
+    mg.bgVisualEndImg.onload = onLoad;
+    mg.bgVisualEndImg.src = 'png/minigame_castle_visuals_end.png';
+  } else {
+    mg.bad2Img = new Image();
+    mg.bad2Img.onload = onLoad;
+    mg.bad2Img.src = 'png/badguy2.png';
+  }
 
   document.addEventListener("keydown", miniKeyDown);
   document.addEventListener("keyup", miniKeyUp);
@@ -3777,30 +5288,114 @@ function startMiniLoop(mc, mctx) {
     const right = miniKeys["arrowright"] || miniKeys["d"];
     const jump  = miniKeys[" "] || miniKeys["arrowup"] || miniKeys["w"];
     mg.pvx = left ? -SPEED : right ? SPEED : 0;
-    if (jump && mg.onGround) mg.pvy = JUMP;
+    if (jump && mg.onGround) {
+      mg.pvy = mg.levelType === "mine" ? JUMP * MINE_JUMP_SCALE : JUMP;
+      const jumpSnd = document.getElementById("jumpSound");
+      jumpSnd.currentTime = 0; jumpSnd.play().catch(() => {});
+    }
     mg.pvy += GRAV;
     mg.px += mg.pvx; mg.py += mg.pvy;
     mg.onGround = false;
     if (mg.pvy >= 0) {
-      for (let cx = mg.px; cx <= mg.px + mg.pW; cx += 4) {
-        if (miniIsGround(cx, mg.py + mg.pH)) {
-          while (miniIsGround(cx, mg.py + mg.pH - 1)) mg.py--;
-          mg.pvy = 0; mg.onGround = true; break;
-        }
+      // Sample the robot's feet every 2px. It only stands if at least half of those
+      // points are on green — otherwise it slides off the edge and falls instead of
+      // hanging on a cliff by a corner pixel.
+      let supported = 0, total = 0, supportedXSum = 0;
+      for (let cx = mg.px; cx < mg.px + mg.pW; cx += 2) {
+        total++;
+        if (miniIsGround(cx, mg.py + mg.pH)) { supported++; supportedXSum += cx; }
+      }
+      if (supported * 2 >= total) {
+        const sinking = () => {
+          for (let cx = mg.px; cx < mg.px + mg.pW; cx += 2) if (miniIsGround(cx, mg.py + mg.pH - 1)) return true;
+          return false;
+        };
+        for (let lift = 0; lift < 40 && sinking(); lift++) mg.py--;
+        mg.pvy = 0; mg.onGround = true;
+      } else if (supported > 0) {
+        // Tip off toward the open side (away from the supported feet)
+        const supportOnLeft = supportedXSum / supported < mg.px + mg.pW / 2;
+        mg.px += (supportOnLeft ? 1 : -1) * Math.ceil(mg.pW / 8);
       }
     }
     mg.px = Math.max(0, Math.min(mg.bgW - mg.pW, mg.px));
     if (mg.py < 0) { mg.py = 0; mg.pvy = 0; }
-    if (mg.py + mg.pH > mg.bgH) { mg.py = mg.bgH - mg.pH; mg.pvy = 0; mg.onGround = true; }
-    // Bad guy patrol — reverse if ground ends ahead or canvas edge reached
-    mg.bx += mg.bvx;
-    const bCheckX = mg.bvx > 0 ? mg.bx + mg.bW + 2 : mg.bx - 2;
-    const groundAhead = miniIsGround(bCheckX, mg.bFloor + 2);
-    const atEdge = mg.bx <= 0 || mg.bx + mg.bW >= mg.bgW;
-    if (!groundAhead || atEdge) {
-      mg.bvx *= -1;
-      // Clamp to canvas bounds
-      mg.bx = Math.max(0, Math.min(mg.bgW - mg.bW, mg.bx));
+    if (mg.levelType === "mine") {
+      // The mine has real pits — dropping out the bottom of the map is a death, not a floor
+      if (mg.py > mg.bgH) { closeMiniGame(false); return; }
+    } else if (mg.py + mg.pH > mg.bgH) { mg.py = mg.bgH - mg.pH; mg.pvy = 0; mg.onGround = true; }
+    {
+      // Bad guy AI — same in both mini-games now: lunge at the player 3 times, then one
+      // back-and-forth zip across the map; the second wall slam stuns him (flashing) for 5
+      // seconds. A genuine stomp while stunned counts as 1 of the 3 hits needed to defeat him.
+      if (mg.cbState === "jump") {
+        if (mg.cbAirborne) {
+          mg.cbvy += GRAV;
+          mg.bx += mg.bvx; mg.by += mg.cbvy;
+          mg.bx = Math.max(0, Math.min(mg.bgW - mg.bW, mg.bx));
+          if (mg.cbvy >= 0) {
+            for (let cx = mg.bx; cx <= mg.bx + mg.bW; cx += 4) {
+              if (miniIsGround(cx, mg.by + mg.bH)) {
+                while (miniIsGround(cx, mg.by + mg.bH - 1)) mg.by--;
+                mg.cbvy = 0; mg.bvx = 0; mg.cbAirborne = false;
+                mg.cbJumpsDone++;
+                mg.cbPauseTimer = 24; // brief beat on the ground before the next lunge/zip
+                break;
+              }
+            }
+          }
+        } else if (mg.cbPauseTimer > 0) {
+          mg.cbPauseTimer--;
+        } else if (mg.cbJumpsDone >= 3) {
+          mg.cbState = "zip";
+          mg.cbWallHits = 0;
+          mg.bvx = (mg.bx < mg.bgW / 2 ? 1 : -1) * 5; // dash toward the far wall first
+        } else {
+          const towardPlayer = (mg.px + mg.pW / 2) >= (mg.bx + mg.bW / 2) ? 1 : -1;
+          mg.cbvy = -10;
+          mg.bvx = towardPlayer * 2.2;
+          mg.cbAirborne = true;
+        }
+      } else if (mg.cbState === "zip") {
+        mg.bx += mg.bvx;
+        mg.cbvy += GRAV;
+        mg.by += mg.cbvy;
+        if (mg.cbvy >= 0) {
+          for (let cx = mg.bx; cx <= mg.bx + mg.bW; cx += 4) {
+            if (miniIsGround(cx, mg.by + mg.bH)) {
+              while (miniIsGround(cx, mg.by + mg.bH - 1)) mg.by--;
+              mg.cbvy = 0;
+              break;
+            }
+          }
+        }
+        if (mg.bx <= 0 || mg.bx + mg.bW >= mg.bgW) {
+          mg.bx = Math.max(0, Math.min(mg.bgW - mg.bW, mg.bx));
+          mg.cbWallHits++;
+          if (mg.cbWallHits >= 2) {
+            mg.cbState = "stunned";
+            mg.cbStunTimer = 300; // 5 seconds
+            mg.bvx = 0;
+          } else {
+            mg.bvx *= -1; // the "and forth" half of the zip
+          }
+        }
+      } else if (mg.cbState === "stunned") {
+        mg.cbStunTimer--;
+        mg.cbFlash = Math.floor(mg.cbStunTimer / 6) % 2 === 0;
+        if (mg.cbStunTimer <= 0) {
+          // Recovered without being hit — go another round
+          mg.cbState = "jump"; mg.cbJumpsDone = 0; mg.cbAirborne = false; mg.cbPauseTimer = 10;
+        }
+      } else if (mg.cbState === "flat") {
+        // Squashed flat and completely harmless for 2 seconds — with the taller jump, a
+        // player who double-jumps right after a hit can easily come back down on him before
+        // he's gone anywhere, so he needs a real safe window, not just a brief grace tick.
+        mg.cbFlatTimer--;
+        if (mg.cbFlatTimer <= 0) {
+          mg.cbState = "jump"; mg.cbJumpsDone = 0; mg.cbAirborne = false; mg.cbPauseTimer = 10;
+        }
+      }
     }
     // Bad guy 2 — falls with gravity, no chasing
     if (mg.b2found) {
@@ -3822,27 +5417,210 @@ function startMiniLoop(mc, mctx) {
       if (mg.b2x + mg.b2W >= mg.bgW) { mg.b2x = mg.bgW - mg.b2W; mg.b2vx = -Math.abs(mg.b2vx); }
       if (mg.b2y + mg.b2H > mg.bgH) { mg.b2y = mg.bgH - mg.b2H; mg.b2vy = 0; }
 
-      // b2 vs b1 collision — both reverse direction like hitting a wall
+      // b2 vs b1 collision — bounce off each other like two bouncy balls
       if (mg.b2x < mg.bx+mg.bW && mg.b2x+mg.b2W > mg.bx && mg.b2y < mg.by+mg.bH && mg.b2y+mg.b2H > mg.by) {
-        mg.b2vx *= -1; mg.bvx *= -1;
-        mg.b2x += mg.b2vx * 2; mg.bx += mg.bvx * 2;
+        const overlapX = Math.min(mg.bx+mg.bW, mg.b2x+mg.b2W) - Math.max(mg.bx, mg.b2x);
+        const overlapY = Math.min(mg.by+mg.bH, mg.b2y+mg.b2H) - Math.max(mg.by, mg.b2y);
+        if (overlapX < overlapY) {
+          // Side-to-side hit — bounce apart horizontally like hitting a wall
+          mg.b2vx *= -1; mg.bvx *= -1;
+          mg.b2x += mg.b2vx * 2; mg.bx += mg.bvx * 2;
+        } else {
+          // One jumped onto or up into the other — bounce apart vertically like a basketball
+          const sep = overlapY / 2 + 1;
+          const b1OnTop = (mg.by + mg.bH / 2) < (mg.b2y + mg.b2H / 2);
+          if (b1OnTop) {
+            mg.by -= sep; mg.b2y += sep;
+            mg.b2vy = 9;
+            if (mg.cbState === "jump" || mg.cbState === "zip") { mg.cbvy = -9; mg.cbAirborne = true; }
+          } else {
+            mg.by += sep; mg.b2y -= sep;
+            mg.b2vy = -9;
+            if (mg.cbState === "jump" || mg.cbState === "zip") { mg.cbvy = 9; mg.cbAirborne = true; }
+          }
+        }
       }
 
       // Player vs b2
       if (mg.px < mg.b2x+mg.b2W && mg.px+mg.pW > mg.b2x && mg.py < mg.b2y+mg.b2H && mg.py+mg.pH > mg.b2y) { closeMiniGame(false); return; }
     }
-    if (mg.px < mg.bx+mg.bW && mg.px+mg.pW > mg.bx && mg.py < mg.by+mg.bH && mg.py+mg.pH > mg.by) { closeMiniGame(false); return; }
-    // Collision: player vs goal
-    if (mg.px < mg.goalX+mg.goalW && mg.px+mg.pW > mg.goalX && mg.py < mg.goalY+mg.goalH && mg.py+mg.pH > mg.goalY) { closeMiniGame(true); return; }
+    {
+      // Bad guy hit detection — same in both mini-games now
+      const overlapBad = mg.cbState !== "dead" &&
+        mg.px < mg.bx+mg.bW && mg.px+mg.pW > mg.bx && mg.py < mg.by+mg.bH && mg.py+mg.pH > mg.by;
+      if (overlapBad) {
+        if (mg.cbState === "stunned") {
+          // Only a genuine stomp (falling onto the top) scores a hit — bumping the side while
+          // stunned is harmless but doesn't count.
+          const stomp = mg.pvy > 0 && (mg.py + mg.pH) <= (mg.by + mg.bH * 0.6);
+          if (stomp) {
+            mg.cbHits++;
+            mg.pvy = JUMP * 0.6; // bounce off him
+            if (mg.cbHits >= 3) {
+              mg.cbState = "dead";
+              mg.canExit = true;
+              mg.cbMsg = mg.levelType === "castle" ? "DEFEATED! Head back to the door!" : "DEFEATED!";
+              mg.cbMsgTimer = 150;
+            } else {
+              mg.cbState = "flat"; mg.cbFlatTimer = 120; mg.bvx = 0; mg.cbvy = 0;
+              mg.cbMsg = `HIT! ${mg.cbHits}/3`; mg.cbMsgTimer = 45;
+            }
+          }
+        } else if (mg.cbState !== "flat" && mg.cbPauseTimer <= 0) {
+          // "flat" and cbPauseTimer > 0 both cover safe windows (the 2s flattened recovery,
+          // and the brief idle beats between lunges) — only an active lunge or zip can hurt
+          // the player
+          closeMiniGame(false); return;
+        }
+      }
+    }
+    if (mg.levelType === "mine") {
+      const BS = MINE_BOULDER_SIZE;
+      // Spawn — one per second at a random spot along the red strip, until all 10 are out
+      if (mg.bouldersSpawned < MINE_BOULDER_COUNT) {
+        mg.boulderTimer--;
+        if (mg.boulderTimer <= 0) {
+          mg.boulderTimer = MINE_BOULDER_INTERVAL;
+          // Alternate halves of the red strip — 1st from the right, 2nd from the left, and so
+          // on — at a random spot within that half
+          const half = (mg.redMaxX - mg.redMinX + 1) / 2;
+          const fromRight = mg.bouldersSpawned % 2 === 0;
+          const halfMin = fromRight ? mg.redMinX + half : mg.redMinX;
+          const span = Math.max(0, half - BS);
+          mg.boulders.push({
+            x: halfMin + Math.random() * span, y: mg.redTopY,
+            vx: (Math.random() - 0.5) * 1.2, vy: 0,
+            angle: Math.random() * Math.PI * 2, still: 0, life: 0,
+          });
+          mg.bouldersSpawned++;
+        }
+      }
+      // Boulder physics — each rock is a circle. Its rim is sampled against the green pixels;
+      // any overlap gives a surface normal, the rock is pushed back out along it, and its
+      // velocity is reflected with low bounce (heavy), so it thuds onto blocks and rolls
+      // off their edges like a Plinko chip. A small random kick on every real impact keeps
+      // each run different.
+      const R = BS / 2;
+      for (let i = mg.boulders.length - 1; i >= 0; i--) {
+        const b = mg.boulders[i];
+        b.life++;
+        b.vy = Math.min(b.vy + GRAV * 0.6, 9); // capped so it can't tunnel through a block
+        b.x += b.vx; b.y += b.vy;
+        let cx = b.x + R, cy = b.y + R;
+        let nx = 0, ny = 0;
+        for (const [dx, dy] of MINE_RIM) if (miniIsGround(cx + dx * R, cy + dy * R)) { nx -= dx; ny -= dy; }
+        let touching = false;
+        if (nx !== 0 || ny !== 0) {
+          touching = true;
+          const len = Math.hypot(nx, ny) || 1;
+          nx /= len; ny /= len;
+          // Push out of the block along the normal, one pixel at a time
+          for (let step = 0; step < 20; step++) {
+            let inside = false;
+            for (const [dx, dy] of MINE_RIM) if (miniIsGround(cx + dx * R, cy + dy * R)) { inside = true; break; }
+            if (!inside) break;
+            cx += nx; cy += ny;
+          }
+          b.x = cx - R; b.y = cy - R;
+          const vn = b.vx * nx + b.vy * ny; // speed into the surface (negative = moving into it)
+          if (vn < 0) {
+            b.vx -= (1 + MINE_BOULDER_BOUNCE) * vn * nx;
+            b.vy -= (1 + MINE_BOULDER_BOUNCE) * vn * ny;
+            // A real impact (not just resting contact) gets a sideways nudge along the
+            // surface — this is the "randomness" that sends rocks left or right off a block.
+            if (vn < -1.5) {
+              // Heavy rock — a hard hit soaks up a chunk of its energy instead of
+              // flinging it sideways off a corner at full speed
+              b.vx *= MINE_BOULDER_IMPACT_DAMP; b.vy *= MINE_BOULDER_IMPACT_DAMP;
+              const kick = (Math.random() - 0.5) * Math.min(3, -vn * 0.5);
+              b.vx += -ny * kick; b.vy += nx * kick;
+            }
+          }
+          b.vx *= MINE_BOULDER_ROLL_FRICTION;
+          // Balanced dead-center on a flat top with no speed? Tip it one way so it rolls off
+          if (Math.abs(b.vx) < 0.05 && ny < -0.95) b.vx = (Math.random() < 0.5 ? -1 : 1) * 0.4;
+        }
+        // Canvas side walls — a dull thunk back the other way
+        if (b.x < 0) { b.x = 0; b.vx = Math.abs(b.vx) * 0.3; }
+        if (b.x + BS > mg.bgW) { b.x = mg.bgW - BS; b.vx = -Math.abs(b.vx) * 0.3; }
+        // Rolling spin while on the ground, a slower tumble while airborne
+        b.angle += touching ? b.vx / R : b.vx / (R * 2);
+        if (b.y > mg.bgH) { mg.boulders.splice(i, 1); continue; } // dropped down a pit
+        // Crumble once it has sat still for a while, or after its max lifetime
+        // Speed only, not "touching" — a rock resting on the floor flickers in and out of
+        // contact every frame from tiny gravity hops, which would keep resetting the count
+        b.still = Math.hypot(b.vx, b.vy) < 0.6 ? b.still + 1 : 0;
+        if (b.still >= MINE_BOULDER_REST || b.life >= MINE_BOULDER_MAX_LIFE) { mg.boulders.splice(i, 1); continue; }
+      }
+      // Rock-on-rock — heavy circles shove apart and trade a little momentum
+      for (let i = 0; i < mg.boulders.length; i++) {
+        for (let j = i + 1; j < mg.boulders.length; j++) {
+          const a = mg.boulders[i], c = mg.boulders[j];
+          const dx = c.x - a.x, dy = c.y - a.y, d = Math.hypot(dx, dy);
+          if (d >= BS || d === 0) continue;
+          const ux = dx / d, uy = dy / d, push = (BS - d) / 2;
+          a.x -= ux * push; a.y -= uy * push; c.x += ux * push; c.y += uy * push;
+          const rel = (c.vx - a.vx) * ux + (c.vy - a.vy) * uy;
+          if (rel < 0) {
+            const imp = -(1 + MINE_BOULDER_BOUNCE) * rel / 2;
+            a.vx -= imp * ux; a.vy -= imp * uy; c.vx += imp * ux; c.vy += imp * uy;
+          }
+        }
+      }
+      // Hit the player? Circle vs. the robot's box, shrunk a bit so a graze isn't a death
+      for (const b of mg.boulders) {
+        const bcx = b.x + R, bcy = b.y + R;
+        const qx = Math.max(mg.px + 1, Math.min(bcx, mg.px + mg.pW - 1));
+        const qy = Math.max(mg.py + 1, Math.min(bcy, mg.py + mg.pH - 1));
+        if (Math.hypot(bcx - qx, bcy - qy) < R - 3) { closeMiniGame(false); return; }
+      }
+      // Guard patrol — paces between the middle of the screen and the right wall
+      mg.gx += mg.gvx;
+      if (mg.gx <= mg.bgW / 2) { mg.gx = mg.bgW / 2; mg.gvx = MINE_GUARD_SPEED; }
+      if (mg.gx + MINE_GUARD_SIZE >= mg.bgW) { mg.gx = mg.bgW - MINE_GUARD_SIZE; mg.gvx = -MINE_GUARD_SPEED; }
+      {
+        const gi = 4; // forgiving hitbox — his sprite has transparent padding
+        if (mg.px < mg.gx + MINE_GUARD_SIZE - gi && mg.px + mg.pW > mg.gx + gi &&
+            mg.py < mg.gy + MINE_GUARD_SIZE - gi && mg.py + mg.pH > mg.gy + gi) {
+          closeMiniGame(false); return;
+        }
+      }
+      // Exit is always open (speedrunning past the rain is allowed), but standing in the
+      // doorway isn't enough — press Up (↑ or W) to walk through it
+      mg.atExit = mg.px < mg.exitX+mg.exitW && mg.px+mg.pW > mg.exitX && mg.py < mg.exitY+mg.exitH && mg.py+mg.pH > mg.exitY;
+      if (mg.atExit && (miniKeys["arrowup"] || miniKeys["w"])) {
+        closeMiniGame(true); return;
+      }
+    } else if (mg.levelType === "castle") {
+      // Collision: player vs door — only usable once the bad guy is defeated
+      if (mg.canExit && mg.px < mg.doorX+mg.doorW && mg.px+mg.pW > mg.doorX && mg.py < mg.doorY+mg.doorH && mg.py+mg.pH > mg.doorY) {
+        closeMiniGame(true); return;
+      }
+    } else {
+      // Collision: player vs goal
+      if (mg.px < mg.goalX+mg.goalW && mg.px+mg.pW > mg.goalX && mg.py < mg.goalY+mg.goalH && mg.py+mg.pH > mg.goalY) { closeMiniGame(true); return; }
+    }
     // Draw
     mctx.clearRect(0, 0, mg.bgW, mg.bgH);
     mctx.drawImage(mg.bgImg, 0, 0, mg.bgW, mg.bgH);
-    if (mg.bgVisualImg) mctx.drawImage(mg.bgVisualImg, 0, 0, mg.bgW, mg.bgH);
-    // Bad guy (flip when moving left)
-    mctx.save();
-    if (mg.bvx < 0) { mctx.translate(mg.bx + mg.bW, mg.by); mctx.scale(-1,1); mctx.drawImage(mg.badImg, 0, 0, mg.bW, mg.bH); }
-    else { mctx.drawImage(mg.badImg, mg.bx, mg.by, mg.bW, mg.bH); }
-    mctx.restore();
+    const visualImg = (mg.levelType === "castle" && mg.canExit && mg.bgVisualEndImg) ? mg.bgVisualEndImg : mg.bgVisualImg;
+    if (visualImg) mctx.drawImage(visualImg, 0, 0, mg.bgW, mg.bgH);
+    // Bad guy (flip when moving left) — hidden once defeated, flashes while stunned,
+    // squashed flat (and harmless) for 2s after a non-lethal hit
+    if (mg.cbState !== "dead" && !(mg.cbState === "stunned" && !mg.cbFlash)) {
+      mctx.save();
+      if (mg.cbState === "flat") {
+        const squish = 0.35;
+        mctx.translate(mg.bx + mg.bW / 2, mg.by + mg.bH);
+        mctx.scale(mg.bvx < 0 ? -1 : 1, squish);
+        mctx.drawImage(mg.badImg, -mg.bW / 2, -mg.bH, mg.bW, mg.bH);
+      } else if (mg.bvx < 0) {
+        mctx.translate(mg.bx + mg.bW, mg.by); mctx.scale(-1,1); mctx.drawImage(mg.badImg, 0, 0, mg.bW, mg.bH);
+      } else {
+        mctx.drawImage(mg.badImg, mg.bx, mg.by, mg.bW, mg.bH);
+      }
+      mctx.restore();
+    }
     // Bad guy 2 — flip when going left (sprite faces right naturally)
     if (mg.b2found) {
       mctx.save();
@@ -3855,8 +5633,52 @@ function startMiniLoop(mc, mctx) {
       }
       mctx.restore();
     }
+    if (mg.levelType === "mine") {
+      // Boulders (spinning as they roll) — blink during the last half-second before crumbling
+      for (const b of mg.boulders) {
+        const left = Math.min(MINE_BOULDER_REST - b.still, MINE_BOULDER_MAX_LIFE - b.life);
+        if (left < 30 && Math.floor(left / 4) % 2 === 0) continue;
+        const R = MINE_BOULDER_SIZE / 2;
+        mctx.save();
+        mctx.translate(b.x + R, b.y + R);
+        mctx.rotate(b.angle);
+        mctx.drawImage(mg.boulderImg, -R, -R, MINE_BOULDER_SIZE, MINE_BOULDER_SIZE);
+        mctx.restore();
+      }
+      // "Press ↑" hint over the door while the robot is standing in it
+      if (mg.atExit) {
+        const bob = Math.sin(performance.now() / 150) * 3;
+        mctx.font = "10px 'Press Start 2P', monospace";
+        mctx.textAlign = "center"; mctx.textBaseline = "bottom";
+        const hx = Math.min(mg.bgW - 40, mg.exitX + mg.exitW / 2), hy = mg.exitY - 6 + bob;
+        mctx.fillStyle = "#000"; mctx.fillText("↑ ENTER", hx + 1, hy + 1);
+        mctx.fillStyle = "#66d9ff"; mctx.fillText("↑ ENTER", hx, hy);
+      }
+      // Guard — sprite faces left, so mirror it while he walks right
+      mctx.save();
+      if (mg.gvx > 0) {
+        mctx.translate(mg.gx + MINE_GUARD_SIZE, mg.gy); mctx.scale(-1, 1);
+        mctx.drawImage(mg.guardImg, 0, 0, MINE_GUARD_SIZE, MINE_GUARD_SIZE);
+      } else {
+        mctx.drawImage(mg.guardImg, mg.gx, mg.gy, MINE_GUARD_SIZE, MINE_GUARD_SIZE);
+      }
+      mctx.restore();
+      // Boulder counter
+      mctx.font = "10px 'Press Start 2P', monospace";
+      mctx.textAlign = "left"; mctx.textBaseline = "top";
+      mctx.fillStyle = "#000"; mctx.fillText(`BOULDERS ${mg.bouldersSpawned}/${MINE_BOULDER_COUNT}`, 9, 41);
+      mctx.fillStyle = "#ffd700"; mctx.fillText(`BOULDERS ${mg.bouldersSpawned}/${MINE_BOULDER_COUNT}`, 8, 40);
+    }
     // Player
     mctx.drawImage(mg.playerImg, mg.px, mg.py, mg.pW, mg.pH);
+    // Transient on-canvas feedback (hit counter / defeat message)
+    if (mg.cbMsgTimer > 0) {
+      mg.cbMsgTimer--;
+      mctx.font = "14px 'Press Start 2P', monospace";
+      mctx.textAlign = "center"; mctx.textBaseline = "top";
+      mctx.fillStyle = "#ffd700";
+      mctx.fillText(mg.cbMsg, mg.bgW / 2, 16);
+    }
   }
   miniRaf = requestAnimationFrame(miniLoop);
 }
@@ -3868,20 +5690,89 @@ function closeMiniGame(won) {
   document.removeEventListener("keydown", miniKeyDown);
   document.removeEventListener("keyup", miniKeyUp);
   document.getElementById("miniGameOverlay").style.display = "none";
+  const miniMusic = document.getElementById("miniGameMusic");
+  miniMusic.pause(); miniMusic.currentTime = 0;
+
+  if (!won) {
+    // Offer a retry instead of immediately dumping the player back to the main game — the
+    // main game stays paused either way until they answer.
+    document.getElementById("miniGameRetryDialog").style.display = "flex";
+    focusDialogDefault("miniGameRetryDialog");
+    return;
+  }
+
   paused = false;
   document.getElementById("bgMusic").play().catch(() => {});
   if (rafId) { cancelAnimationFrame(rafId); rafId = null; }
   loop();
-  if (won && miniGameFromAxer && !hasKey) {
+  if (miniGameFromAxer && !hasKey) {
     hasKey = true;
+    keyCount = 1;
+    document.getElementById("keyCountVal").textContent = keyCount;
     document.getElementById("keySection").style.display = "flex";
     document.getElementById("keySep").style.display = "";
     placeYellowFenceFarAway();
-    showToast("🔑 KEY OBTAINED! Axer is impressed.", 3500);
-  } else if (won) {
+    paused = true;
+    document.getElementById("bgMusic").pause();
+    document.getElementById("axerKeyDialog").style.display = "flex";
+    focusDialogDefault("axerKeyDialog");
+    typewriterText("axerKeyDialogText", AXER_SPEECH.keyReward, () => {
+      const keySnd = document.getElementById("keySound");
+      keySnd.currentTime = 0; keySnd.play().catch(() => {});
+    });
+  } else if (miniGameFromKing && keyCount < 2) {
+    keyCount = 2;
+    document.getElementById("keyCountVal").textContent = keyCount;
+    placeMinerFenceFarAway();
+    showKingKeyDialog();
+  } else if (miniGameFromMiner && keyCount < 3) {
+    // The final key — lava portals stop spawning, and any lava enemies still out vanish
+    keyCount = 3;
+    document.getElementById("keyCountVal").textContent = keyCount;
+    enemies.length = 0;
+    showMinerKeyDialog();
+  } else {
     showToast("🎮 Mini-Game completed!", 3000);
   }
   miniGameFromAxer = false;
+  miniGameFromKing = false;
+  miniGameFromMiner = false;
+}
+
+function retryMiniGame() {
+  document.getElementById("miniGameRetryDialog").style.display = "none";
+  openMiniGame(miniGame.levelType); // same level, same "fromAxer" flag — both untouched
+}
+
+function declineMiniGameRetry() {
+  document.getElementById("miniGameRetryDialog").style.display = "none";
+  miniGameFromAxer = false;
+  miniGameFromKing = false;
+  miniGameFromMiner = false;
+  paused = false;
+  document.getElementById("bgMusic").play().catch(() => {});
+  if (rafId) { cancelAnimationFrame(rafId); rafId = null; }
+  loop();
+}
+
+// Voluntarily quitting (the ✕ button) — unlike closeMiniGame(false), this never shows the
+// "you died, try again?" prompt, since the player didn't actually die.
+function quitMiniGame() {
+  if (!miniActive) return;
+  miniActive = false;
+  if (miniRaf) { cancelAnimationFrame(miniRaf); miniRaf = null; }
+  document.removeEventListener("keydown", miniKeyDown);
+  document.removeEventListener("keyup", miniKeyUp);
+  document.getElementById("miniGameOverlay").style.display = "none";
+  const miniMusic = document.getElementById("miniGameMusic");
+  miniMusic.pause(); miniMusic.currentTime = 0;
+  miniGameFromAxer = false;
+  miniGameFromKing = false;
+  miniGameFromMiner = false;
+  paused = false;
+  document.getElementById("bgMusic").play().catch(() => {});
+  if (rafId) { cancelAnimationFrame(rafId); rafId = null; }
+  loop();
 }
 
 let rafId = null;
@@ -3889,12 +5780,15 @@ let rafId = null;
 function loop() {
   if (!gameStarted || paused) return;
   frameCount++;
+  updatePlayTime();
   handleMovement();
   handleActions();
   updateFires();
   updateEnemies();
+  updateLivingSnowmen();
   updateBosses();
   updateProjectiles();
+  updateDemonLasers();
   updateRage();
   updatePurple();
   updateWrench();
@@ -3908,8 +5802,12 @@ function loop() {
   updateCorruptedHearts();
   updateCorruptedProjectiles();
   updateFenceCompounds();
+  updateKeyFence();
+  updateMinerCompound();
   updateParticles();
   updateDayNight();
+  if (elecToastCooldown > 0) elecToastCooldown--;
+  updateElecBar();
   updateCooldowns();
   draw();
   rafId = requestAnimationFrame(loop);
@@ -3956,7 +5854,48 @@ function showSkinScreen(peaceful) {
       selectedSkin = s.file;
       playerImg.src = s.file;
       screen.style.display = "none";
-      launchGame(screen._peaceful);
+      if (screen._peaceful) {
+        showWorldScreen();
+      } else {
+        worldType = 'standard';
+        launchGame(false);
+      }
+    });
+    container.appendChild(wrap);
+  });
+}
+
+function showWorldScreen() {
+  const screen = document.getElementById("worldScreen");
+  screen.style.display = "flex";
+
+  const worlds = [
+    { type: 'standard',  label: 'STANDARD WORLD',  desc: 'The normal mixed map',   icon: 'png/dirt.png' },
+    { type: 'grassland', label: 'GRASSLAND WORLD', desc: 'All grasslands',         icon: 'png/grass.png' },
+    { type: 'snow',      label: 'SNOW WORLD',       desc: 'All snow',               icon: 'png/snow.png' },
+  ];
+
+  const container = document.getElementById("worldOptions");
+  container.innerHTML = '';
+  worlds.forEach(w => {
+    const wrap = document.createElement("div");
+    wrap.style.cssText = "display:flex;flex-direction:column;align-items:center;gap:12px;cursor:pointer;padding:16px;border:2px solid #1a4a1a;transition:all 0.15s;width:140px;";
+    const img = document.createElement("img");
+    img.src = w.icon;
+    img.style.cssText = "width:72px;height:72px;image-rendering:pixelated;";
+    const lbl = document.createElement("div");
+    lbl.textContent = w.label;
+    lbl.style.cssText = "font-family:'Press Start 2P',monospace;font-size:9px;color:#88ff88;letter-spacing:1px;text-align:center;";
+    const desc = document.createElement("div");
+    desc.textContent = w.desc;
+    desc.style.cssText = "font-size:11px;color:#448844;text-align:center;";
+    wrap.appendChild(img); wrap.appendChild(lbl); wrap.appendChild(desc);
+    wrap.addEventListener("mouseover", () => { wrap.style.borderColor = "#88ff88"; wrap.style.boxShadow = "0 0 16px #44aa44"; });
+    wrap.addEventListener("mouseout",  () => { wrap.style.borderColor = "#1a4a1a"; wrap.style.boxShadow = "none"; });
+    wrap.addEventListener("click", () => {
+      worldType = w.type;
+      screen.style.display = "none";
+      launchGame(true);
     });
     container.appendChild(wrap);
   });
@@ -3964,6 +5903,8 @@ function showSkinScreen(peaceful) {
 
 function launchGame(peaceful = false) {
   peacefulMode = !!peaceful;
+  lightningCharge = LIGHTNING_MAX; updateElecBar();
+  selectPower('lightning'); // lightning is the default equipped power at the start of every game
   try {
     const el = document.documentElement;
     const fn = el.requestFullscreen || el.webkitRequestFullscreen || el.msRequestFullscreen;
